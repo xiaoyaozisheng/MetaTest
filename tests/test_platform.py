@@ -1169,6 +1169,10 @@ class TestInitLanguageDetection:
         (java_src / "A.java").write_text("class A {}\n", encoding="utf-8")
         (root / "frontend").mkdir()
         (root / "frontend" / "package.json").write_text('{"name": "fe"}\n', encoding="utf-8")
+        # Vue 项目也有 src/：python 适配器仅凭「存在 src/」就能拿 40 分，
+        # package.json 必须优先，否则会建议「去 frontend 建 python 配置」
+        (root / "frontend" / "src").mkdir()
+        (root / "frontend" / "src" / "main.js").write_text("console.log(1)\n", encoding="utf-8")
         for name in ("round5_test.py", "regression_test.py", "p1_verify.py"):
             (root / name).write_text("print('verify')\n", encoding="utf-8")
 
