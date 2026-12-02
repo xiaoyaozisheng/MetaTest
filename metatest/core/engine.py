@@ -223,15 +223,52 @@ class MutationEngine:
             f"[baseline] {run.outcome.value}（tests={run.tests} failures={run.failures} "
             f"errors={run.errors} skipped={run.skipped}，{run.duration_sec:.1f}s）"
         )
+        if run.outcome != RunOutcome.PASS:
+            detail = self._baseline_detail(run)
+            if detail:
+                self.progress(f"[baseline] 失败详情：{detail}")
         if run.tests == 0 and run.outcome in (RunOutcome.FAIL, RunOutcome.ERROR):
             # 0 用例多半不是“测试失败”，而是命令跑不起来 / 路径或依赖不对，给出可诊断线索
             tail = (run.output_tail or "").strip().splitlines()
             hint = tail[-1][:200] if tail else f"exit_code={run.exit_code}"
             self.progress(
                 f"[baseline] 命令未收集到任何测试用例（exit_code={run.exit_code}）：{hint}\n"
-                f"[baseline] 排查：test_cmd 是否指向正确的解释器/测试目录，依赖（pytest 等）是否已安装"
+                f"[baseline] 排查：test_cmd 是否指向正确的解释器/测试目录，依赖（pytest 等）是否已安装；"
+                f"若用例写在模块级直接执行（如脚本式调接口）而非 test_* 函数，pytest 视为 0 个用例"
+            )
+        elif run.outcome != RunOutcome.PASS and run.errors:
+            self.progress(
+                "[baseline] errors>0 通常是收集阶段报错（模块导入失败、非 UTF-8 文件被当成测试等）；"
+                "先修掉或用 test_cmd 加 --ignore=<文件> 排除，再重跑基线"
             )
         return run
+
+    @staticmethod
+    def _output_reason(run: TestRunResult) -> str:
+        """从输出尾部找出最能说明问题的一行（收集错误 / 失败摘要）。"""
+        lines = [ln.strip() for ln in (run.output_tail or "").splitlines() if ln.strip()]
+        for line in reversed(lines):
+            if line.startswith(("ERROR ", "FAILED ", "E   ", "ERROR:")):
+                return line[:220]
+        return ""
+
+    @classmethod
+    def _baseline_detail(cls, run: TestRunResult) -> str:
+        """从失败用例名或输出尾部提取一行可直接定位的原因。"""
+        names = [n for n in (run.failing_tests or []) if n]
+        reason = cls._output_reason(run)
+        if names:
+            head = "、".join(names[:3])
+            detail = f"{head}{' 等' if len(names) > 3 else ''}（共 {len(names)} 个失败用例）"
+            # 用例名的信息量有限，errors>0 时把收集期报错原因一起带出来
+            if run.errors and reason and reason not in detail:
+                detail += f" · {reason}"
+            return detail
+        if reason:
+            return reason
+        lines = [ln.strip() for ln in (run.output_tail or "").splitlines() if ln.strip()]
+        return lines[-1][:220] if lines else ""
+
 
     def _load_sources(self, mutants) -> dict:
         sources = {}

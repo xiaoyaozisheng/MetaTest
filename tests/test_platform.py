@@ -1131,3 +1131,75 @@ class TestCLIExitCodes:
         proc = self._run_cli(["run", "--no-quality"], tmp_path)
         assert proc.returncode in (0, 1, 2)  # 2 仅当 pytest 缺失等环境问题；不应是拒绝执行的信息
         assert "安全保护" not in proc.stdout
+
+
+class TestBaselineDiagnostics:
+    """基线失败时要把原因带到日志里，而不是只给一个计数。"""
+
+    def test_prefers_failing_test_names(self):
+        from metatest.core.engine import MutationEngine
+        from metatest.models import TestRunResult
+
+        run = TestRunResult(tests=3, failures=2,
+                            failing_tests=["tests.test_a::test_x", "tests.test_b::test_y"])
+        detail = MutationEngine._baseline_detail(run)
+        assert "test_a::test_x" in detail
+        assert "2 个失败用例" in detail
+
+    def test_falls_back_to_collection_error_line(self):
+        from metatest.core.engine import MutationEngine
+        from metatest.models import TestRunResult
+
+        run = TestRunResult(tests=1, errors=1, output_tail=(
+            "collected 1 item\n\n"
+            "==================================== ERRORS ====================================\n"
+            "ERROR test_out.txt - UnicodeDecodeError: 'utf-8' codec can't decode byte 0xb1\n"
+        ))
+        assert "UnicodeDecodeError" in MutationEngine._baseline_detail(run)
+
+    def test_names_plus_collection_reason_when_errors(self):
+        from metatest.core.engine import MutationEngine
+        from metatest.models import TestRunResult
+
+        run = TestRunResult(tests=1, errors=1, failing_tests=["test_out.txt"],
+                            output_tail="ERROR test_out.txt - UnicodeDecodeError: 'utf-8'")
+        detail = MutationEngine._baseline_detail(run)
+        assert "test_out.txt" in detail and "UnicodeDecodeError" in detail
+
+    def test_empty_output_gives_empty_detail(self):
+        from metatest.core.engine import MutationEngine
+        from metatest.models import TestRunResult
+
+        assert MutationEngine._baseline_detail(TestRunResult()) == ""
+
+    def test_baseline_failure_emits_detail(self, mini_project, monkeypatch):
+        from metatest.adapters import create_adapter
+        from metatest.core import engine as engine_mod
+        from metatest.core.engine import MutationEngine
+        from metatest.models import RunOutcome, TestRunResult
+
+        cfg = load_config(mini_project / "metatest.yaml", project_root=mini_project)
+        adapter = create_adapter(cfg, mini_project)
+        run = TestRunResult(tests=2, errors=1, outcome=RunOutcome.FAIL, exit_code=1,
+                            output_tail="ERROR tests/test_x.py - boom")
+        monkeypatch.setattr(adapter, "run_tests", lambda *a, **k: run)
+
+        class DummySandbox:
+            path = mini_project
+            skipped = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(engine_mod.Sandbox, "create",
+                            classmethod(lambda cls, *a, **k: DummySandbox()))
+        msgs = []
+        engine = MutationEngine(cfg, mini_project, adapter, progress=msgs.append)
+        engine._run_baseline()
+        joined = "\n".join(msgs)
+        assert "失败详情" in joined and "boom" in joined
+        assert "收集阶段报错" in joined
+

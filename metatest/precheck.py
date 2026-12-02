@@ -55,7 +55,8 @@ GROUPS = (
             {
                 "files": ["tests/test_platform.py", "tests/test_regressions.py"],
                 "expr": ("Config or Classify or Mutator or Junit or Reports or "
-                         "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite"),
+                         "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite or "
+                         "BaselineDiagnostics"),
             },
             {"files": ["tests/test_precheck.py"], "expr": None},
             {"files": ["tests/test_java_adapter.py", "tests/test_sandbox.py"], "expr": None},
