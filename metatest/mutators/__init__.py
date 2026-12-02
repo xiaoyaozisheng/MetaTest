@@ -3,6 +3,7 @@
 策略链（语言 → 优先级降序）：
   python : [ast]
   c      : [llvm_ir → tree_sitter → fallback]
+  java   : [java_rule]（内置独立符号交换，Maven/Gradle 基线；见 java_mutator.py）
   规则化 : [rule]（mutation.rule_files 指定时，适配任意语言 —— universalmutator 思路）
 
 llvm_ir 为外部插件插槽（Mull / muti 类 IR 级引擎）：插件通过
@@ -28,6 +29,9 @@ _STRATEGY_CHAINS = {
         ("llvm_ir", "LLVM IR 级变异（Mull/muti 类，需外部插件注册）"),
         ("tree_sitter", "tree-sitter AST 变异"),
         ("fallback", "词法级回退（可信度低于 AST 级）"),
+    ],
+    "java": [
+        ("java_rule", "内置 Java 规则变异（独立符号交换，MVP）"),
     ],
     "command": [],
 }
@@ -56,6 +60,10 @@ def get_mutator(language: str):
         from metatest.mutators.c_mutator import CMutator
 
         return CMutator()
+    if language == "java":
+        from metatest.mutators.java_mutator import JavaMutator
+
+        return JavaMutator()
     return None
 
 
@@ -96,6 +104,9 @@ def resolve_mutator(config, project_root) -> tuple:
         c_parser = config.adapter.get("c_parser", "auto")
         if c_parser in ("tree_sitter", "fallback", "llvm_ir"):
             requested = c_parser
+    # 通用“规则化”写法在 Java 下指向内置规则链
+    if language == "java" and requested == "rule":
+        requested = "java_rule"
 
     chain = list(_STRATEGY_CHAINS[language])
     strict = requested != "auto"
@@ -160,6 +171,12 @@ def resolve_mutator(config, project_root) -> tuple:
             info["chain"].append((name, desc, "chosen"))
             info["strategy"] = name
             return PythonMutator(), info
+        if name == "java_rule":
+            from metatest.mutators.java_mutator import JavaMutator
+
+            info["chain"].append((name, desc, "chosen"))
+            info["strategy"] = name
+            return JavaMutator(), info
 
     info["skipped"] = skipped
     return None, info

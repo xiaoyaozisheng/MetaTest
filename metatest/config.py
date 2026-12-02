@@ -176,9 +176,9 @@ class ProjectConfig:
         problems = []
         if not self.name or not isinstance(self.name, str):
             problems.append("project.name 必须是非空字符串")
-        if self.language not in ("python", "c", "command"):
+        if self.language not in ("python", "c", "java", "command"):
             problems.append(
-                f"project.language 必须是 python/c/command（当前: {self.language!r}）；"
+                f"project.language 必须是 python/c/java/command（当前: {self.language!r}）；"
                 "其他语言请使用 command 适配器接入"
             )
         if not self.test_cmd or not isinstance(self.test_cmd, str):
@@ -187,7 +187,7 @@ class ProjectConfig:
                 problems.append("project.test_cmd 必须是非空字符串（C 项目可用 adapter.test_binary 替代）")
         if self.test_result_format not in ("junit_xml", "exit_code"):
             problems.append("project.test_result_format 必须是 junit_xml 或 exit_code")
-        if self.language in ("python", "c"):
+        if self.language in ("python", "c", "java"):
             if not self.source_roots or not all(isinstance(r, str) and r for r in self.source_roots):
                 problems.append("project.source_roots 必须是非空路径列表")
         if self.parallelism < 1:

@@ -6,7 +6,8 @@
 - **不承诺零配置覆盖"所有项目"** —— "所有项目"指通过命令级适配器协议接入；深度语法级
   变异仅覆盖 Python 与 C。
 - **MVP 不做 SaaS 托管** —— 本地运行，不上传源码与结果到任何外部服务。
-- **Java/JS/Go 无深度语法级变异** —— 仅命令级接入（flaky 检测、结果校验、报告）。
+- **Java 为规则级变异** —— Maven/Gradle 基线（含多模块报告聚合、测试筛选、编译失败分流）
+  已可用于生产，但变异是独立符号交换（4 类算子），不是 AST 级；JS/Go 仍仅命令级接入。
 - **不做测试管理平台** —— 无用例管理/需求管理/手工测试管理。
 
 ## 能力边界（预期管理）
@@ -44,8 +45,14 @@
 - **C**：tree-sitter 后端 AST 级；无依赖回退为词法级保守方案（`*`/`/` 算术替换、语句删除、
   实参 NULL 替换在回退模式下不生成）。C 无异常机制，`exception_removal` 不适用。
   编译失败的变异计为 error（不计入得分），如需计为 killed 请自行调整算子白名单。
+- **Java（生产基线）**：Maven/Gradle 自动构建，Surefire/Gradle 报告按目录**递归**聚合
+  （支持多模块）。变异为规则级（relational / arithmetic / boolean_negation /
+  condition_constant），注释、字符串与泛型参数已遮蔽，但字符串拼接的 `+` 等仍可能产生
+  不可编译变异体（计 error，不计得分）。支持按测试筛选（`-Dtest` / `--tests`），但 Java 侧
+  尚未接 JaCoCo 覆盖率映射，引擎不传 `test_ids` 时仍跑全量。缺少 XML 或 0 用例时记为
+  error，不会把“测试没跑”当成 survived；旧报告在执行前清空，避免复用上一次结果。
 - **command 接入**：无语法级变异；结果粒度取决于接入方是否产出 JUnit XML（退出码模式下
-  无用例级明细，flaky 检测退化为整体判定）。
+  无用例明细，flaky 检测退化为整体判定）。
 - **unittest 直跑**（`python -m unittest`）无原生 JUnit 输出：按退出码判定（无用例明细）；
   推荐用 pytest 运行 unittest 套件（pytest 完全兼容）。
 

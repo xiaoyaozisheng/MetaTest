@@ -29,8 +29,8 @@ project:
 | 字段 | 默认 | 说明 |
 |------|------|------|
 | `name` | `unnamed` | 项目名（缓存键与报告使用） |
-| `language` | `python` | `python` / `c` / `command`（其他语言用 command 接入） |
-| `build_cmd` | `""` | 构建命令；留空时 python 无需构建，c 自动探测 CMake/Make |
+| `language` | `python` | `python` / `c` / `java` / `command`（其他语言用 command 接入） |
+| `build_cmd` | `""` | 构建命令；留空时 python 无需构建，c 自动探测 CMake/Make，java 按 Maven/Gradle 自动生成编译命令 |
 | `test_cmd` | — | 测试命令（必填；C 项目可用 `adapter.test_binary` 替代） |
 | `test_result_format` | `junit_xml` | `junit_xml` / `exit_code` |
 | `source_roots` | `["src"]` | 被变异的源码目录 |
@@ -38,7 +38,7 @@ project:
 | `parallelism` | `4` | 变异体并行执行数 |
 | `timeout_sec` | `120` | 单条构建/测试命令超时（秒） |
 | `env` | `{}` | 传递给测试命令的环境变量 |
-| `junit_path` | 自动推断 | 结果文件相对路径；默认从 test_cmd 中解析 `--junitxml=` 等 |
+| `junit_path` | 自动推断 | 结果文件相对路径；默认从 test_cmd 中解析 `--junitxml=` 等；Java 可指向**目录**（Surefire `target/surefire-reports`、Gradle `build/test-results/test`），目录内 `TEST-*.xml` 自动聚合 |
 
 ### mutation
 
@@ -51,10 +51,11 @@ project:
 | `include_globs` | `[]` | 源码文件包含（为空表示全部） |
 | `fail_fast` | `false` | pytest 场景注入 `-x`，测试失败时尽早终止该变异体的测试运行 |
 | `test_selection` | `false` | 测试关联筛选（Python/pytest）：用 coverage 动态上下文建立"行 → 测试"映射，每个变异体只运行覆盖它的测试；零覆盖变异直接判 survived 免执行。前提：测试确定性、无跨测试耦合（与增量模式同一前提） |
-| `strategy` | `auto` | 变异策略：`auto`（按语言策略链自动选择）/ `ast` / `tree_sitter` / `fallback` / `llvm_ir`（需外部插件注册，Mull/muti 类）；C 语言下 `adapter.c_parser` 显式指定时视同本字段 |
+| `strategy` | `auto` | 变异策略：`auto`（按语言策略链自动选择）/ `ast` / `tree_sitter` / `fallback` / `llvm_ir`（需外部插件注册，Mull/muti 类）/ `java_rule`（Java 内置规则变异，`rule` 视为同义）；C 语言下 `adapter.c_parser` 显式指定时视同本字段 |
 | `rule_files` | `[]` | 规则化变异（universalmutator 思路）：YAML 规则文件列表（`rules[].operator/swaps`），配置后 command 接入的任意语言项目也可变异；需同时配置 source_roots 与 include_globs。格式与示例见 docs/adapters.md |
 
-变异算子（Python / C 共享语义定义）：
+变异算子（Python / C 共享语义定义；Java 仅实现 `relational` / `arithmetic` /
+`boolean_negation` / `condition_constant`，其余算子配置后不报错但不产生变异体）：
 
 | 算子 | 说明 | 别名 |
 |------|------|------|
@@ -106,6 +107,16 @@ project:
 | `build_dir` | c | CMake 构建目录（默认 `build`） |
 | `test_binary` | c | 测试二进制名（跨平台调用：Windows 直接执行、POSIX 加 `./`） |
 | `c_parser` | c | C 变异后端：`tree_sitter`（推荐）/ `fallback` / `auto`（默认自动：有 tree-sitter 用之，否则词法回退并显著告警）。**显式指定 `tree_sitter` 而依赖缺失时退出码 2**。每个变异体都记录生成引擎（`engine` 字段），报告含分引擎统计（`engine_scores`），词法回退的得分请在报告中单独解读 |
+| `build_tool` | java | `maven` / `gradle` / `auto`（默认 `auto`：pom.xml/mvnw → Maven，build.gradle/gradlew → Gradle） |
+| `build_timeout_sec` | java | 构建超时（默认沿用 `timeout_sec`）；首次构建要下载依赖时建议 600 |
+| `prebuild` | java | `auto`（默认）/ `true` / `false`。`auto` 下 `mvn test`、`gradle test` 等生命周期命令不再单独预编译，省一次 JVM 启动 |
+| `test_selection` | java | 是否按 `test_ids` 筛选（默认 `true`）：Maven 用 `-Dtest=Class#method`，Gradle 用 `--tests`；未命中任何用例会自动回退全量 |
+| `require_jdk` | java | 是否要求 `javac`（默认 `true`）。只有 JRE 时提前报错，而不是等每个变异体编译失败 |
+| `offline` | java | `true` → `mvn -o` / `gradle --offline`（依赖已在本地仓库时可显著提速、避免联网抖动） |
+| `maven_args` | java | 追加到 mvn 命令的参数列表，如 `["-DskipITs"]` |
+| `gradle_args` | java | 追加到 gradle 命令的参数列表 |
+| `batch_mode` | java | `-B` 批处理模式（默认 `true`）；老版本 Maven（<3.6）不支持时置 `false` |
+| `no_transfer_progress` | java | `-ntp` 关闭下载进度（默认 `true`，需 Maven 3.6.1+）；老版本置 `false` |
 | `coverage_xml` | 通用 | coverage.xml 路径（默认 `coverage.xml`，存在即做覆盖率×变异得分结合） |
 
 ## CI 环境变量覆盖（PRD FR-01）

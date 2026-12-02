@@ -125,6 +125,74 @@ def parse_junit(path) -> JunitSummary:
     return summary
 
 
+def _looks_like_junit(path) -> bool:
+    """快速嗅探文件是否为 JUnit XML（避免把 failsafe-summary.xml 等当结果）。"""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(1024).lower()
+    except OSError:
+        return False
+    return b"<testsuite" in head or b"<testsuites" in head
+
+
+def parse_junit_dir(path, pattern: str = "TEST-*.xml") -> JunitSummary:
+    """聚合目录下多个 JUnit XML（Maven Surefire / Gradle 每个测试类一个文件）。
+
+    path 也可直接指向单个 XML 文件，此时等价于 parse_junit。
+    """
+    p = Path(path)
+    if p.is_file():
+        return parse_junit(p)
+    files = sorted(p.glob(pattern)) if p.is_dir() else []
+    if not files and p.is_dir():
+        files = [f for f in sorted(p.glob("*.xml")) if _looks_like_junit(f)]
+    if not files:
+        raise ValueError(f"目录中没有 JUnit XML: {p}")
+    return parse_junit_files(files)
+
+
+def parse_junit_files(files) -> JunitSummary:
+    """聚合任意位置的多个 JUnit XML（支持 Maven 多模块 / Gradle 多项目）。
+
+    与 parse_junit_dir 的区别是不限定单一目录，调用方负责发现文件；
+    空列表抛 ValueError，避免把「一个文件都没产出」误判为通过。
+    """
+    files = [Path(f) for f in files]
+    if not files:
+        raise ValueError("没有可解析的 JUnit XML 文件")
+
+    total = JunitSummary()
+    for f in files:
+        summary = parse_junit(f)
+        total.tests += summary.tests
+        total.failures += summary.failures
+        total.errors += summary.errors
+        total.skipped += summary.skipped
+        total.cases.extend(summary.cases)
+    return total
+
+
+def discover_junit_files(roots, pattern: str = "TEST-*.xml") -> list:
+    """从若干目录/文件中挑出 JUnit XML（去重、排序）。"""
+    seen, files = set(), []
+    for root in roots:
+        p = Path(root)
+        if p.is_file():
+            candidates = [p]
+        elif p.is_dir():
+            candidates = sorted(p.glob(pattern))
+            if not candidates:
+                candidates = [f for f in sorted(p.glob("*.xml")) if _looks_like_junit(f)]
+        else:
+            candidates = []
+        for f in candidates:
+            key = str(f.resolve()) if f.exists() else str(f)
+            if key not in seen:
+                seen.add(key)
+                files.append(f)
+    return files
+
+
 def _int(v, default):
     try:
         return int(float(v))

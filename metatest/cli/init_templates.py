@@ -75,6 +75,58 @@ report:
   output_dir: .metatest/report
 """
 
+JAVA_YAML = """\
+# MetaTest 配置（由 metatest init 生成，字段说明见 docs/configuration.md）
+# Java：Maven/Gradle 基线 + JUnit XML 结果 + 内置规则变异（独立符号交换，非 AST 级）
+project:
+  name: {name}
+  language: java
+  # 留空 → 按 adapter.build_tool 自动生成编译命令（mvn -q -DskipTests compile）
+  build_cmd: ""
+  test_cmd: "mvn -q test"                  # Gradle: "gradle test --console=plain"
+  test_result_format: junit_xml
+  source_roots: ["src/main/java"]
+  test_roots: ["src/test/java"]
+  junit_path: "target/surefire-reports"    # Gradle: build/test-results/test；多模块会自动递归收集
+  parallelism: 2                            # 每个变异体启动一次 JVM/Maven，别开太大
+  timeout_sec: 300                          # 单个变异体的测试超时
+  adapter:
+    build_tool: auto                        # maven | gradle | auto
+    build_timeout_sec: 600                  # 首次构建含依赖下载，单独给足时间
+    prebuild: auto                          # auto：mvn test / gradle test 自带编译，不再预编译
+    test_selection: true                    # 按测试筛选（Surefire -Dtest / Gradle --tests）
+    require_jdk: true                       # 需要 javac 才能编译变异体，JRE 不够
+    offline: false                          # true → mvn -o / gradle --offline（依赖已在本地仓库）
+    maven_args: []                          # 追加参数，如 ["-DskipITs", "-T", "1C"]
+    gradle_args: []
+  sandbox:
+    # target/ build/ .gradle 已默认不复制；运行时锁定的数据文件再按文件名补
+    copy_exclude: []                        # 例如 ["*.mv.db", "*.trace.db"]
+
+mutation:
+  operators: all
+  exclude_operators: []
+  strategy: auto                            # auto → java_rule
+  incremental: false
+
+quality_gate:
+  enabled: true
+  min_mutation_score: null
+  fail_on_survived: false
+
+flaky:
+  enabled: false                            # Java 全量套件较慢，默认关闭 flaky 复跑
+  runs: 3
+
+cache:
+  enabled: true
+  dir: .metatest
+
+report:
+  formats: [html, json, junit_xml]
+  output_dir: .metatest/report
+"""
+
 COMMAND_YAML = """\
 # MetaTest 配置（由 metatest init 生成，字段说明见 docs/configuration.md）
 # 命令级接入（PRD FR-02）：任意语言/脚本项目只需提供命令与结果格式。
@@ -100,7 +152,8 @@ report:
 
 
 def template_for(language: str, name: str) -> str:
-    tpl = {"python": PYTHON_YAML, "c": C_YAML, "command": COMMAND_YAML}.get(language)
+    tpl = {"python": PYTHON_YAML, "c": C_YAML, "java": JAVA_YAML,
+           "command": COMMAND_YAML}.get(language)
     if tpl is None:
         raise ValueError(f"未知语言: {language}")
     return tpl.format(name=name)

@@ -6,11 +6,12 @@
 ## metatest init
 
 ```bash
-metatest init [dir] [--language python|c|command] [--force]
+metatest init [dir] [--language python|c|java|command] [--force]
 ```
 
 在目标目录生成 `metatest.yaml`（`trust: true`）。省略 `--language` 时自动探测：
-pyproject/setup.py → python；CMakeLists/Makefile/*.c → c；否则 command。
+pyproject/setup.py → python；CMakeLists/Makefile/*.c → c；pom.xml/build.gradle →
+java（同时推断 `build_tool` 与 Surefire/Gradle 报告目录）；否则 command。
 
 ## metatest python
 
@@ -29,7 +30,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（66）→ **自动化测试**（44）→ **接口测试**（25），合计 135 个用例。
+**功能测试**（103）→ **自动化测试**（44）→ **接口测试**（25），合计 172 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|

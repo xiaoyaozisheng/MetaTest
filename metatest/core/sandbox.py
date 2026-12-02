@@ -14,6 +14,8 @@ SANDBOX_IGNORES = (
     "node_modules", "build", "dist", "venv", ".venv", "out", "target",
     "*.pyc", "*.pyo", "*.exe", "*.o", "*.obj", "*.dll", "*.so", "*.a", "*.lib",
     ".idea", ".vscode", "*.egg-info", ".mypy_cache", ".ruff_cache",
+    # JVM 构建缓存：含 Gradle/Kotlin 守护进程状态，复制既慢又可能被独占锁定
+    ".gradle", ".kotlin",
 )
 
 

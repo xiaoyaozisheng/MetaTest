@@ -58,6 +58,7 @@ GROUPS = (
                          "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite"),
             },
             {"files": ["tests/test_precheck.py"], "expr": None},
+            {"files": ["tests/test_java_adapter.py"], "expr": None},
         ],
     },
     {

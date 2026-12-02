@@ -11,7 +11,7 @@ class BaseAdapter:
         """探测项目是否适合本适配器，返回置信度 0-100（metatest init 自动探测用）。"""
 
     def prepare(self) -> None:
-        """运行前环境校验（pytest 可用？cmake 可用？）；失败抛 AdapterError → 退出码 2。"""
+        """运行前环境校验（pytest / cmake / java+mvn 可用？）；失败抛 AdapterError → 退出码 2。"""
 
     def generate_mutants(self, operators: list) -> list[MutantSpec]:
         """生成变异候选。command 适配器返回 []（命令级接入不做语法级变异）。"""
@@ -34,7 +34,69 @@ class BaseAdapter:
 |------|------|----------|----------|
 | `python` | AST（10 算子） | pytest `--junitxml`（未配置时自动注入） | pytest / unittest 套件 |
 | `c` | tree-sitter（回退：词法级） | ctest `--output-junit` / 自研 harness 退出码 | gcc / Make / CMake+CTest |
+| `java` | 内置规则变异（独立符号交换） | Surefire / Gradle `TEST-*.xml`（多模块递归聚合） | Maven / Gradle + JUnit |
 | `command` | 无（结果校验+质量分析） | 退出码或任意 JUnit XML | 任意语言/脚本 |
+
+## Java（生产基线）
+
+`metatest init` 探测到 `pom.xml` / `build.gradle(.kts)` / `src/main/java` 时会生成 Java 配置：
+
+```yaml
+project:
+  name: java_demo
+  language: java
+  build_cmd: ""                     # 留空 → mvn -q -DskipTests compile（或 gradle compileJava）
+  test_cmd: "mvn -q test"
+  test_result_format: junit_xml
+  source_roots: ["src/main/java"]
+  test_roots: ["src/test/java"]
+  junit_path: "target/surefire-reports"   # Gradle: build/test-results/test
+  timeout_sec: 300
+  adapter:
+    build_tool: auto                # maven | gradle | auto
+    build_timeout_sec: 600          # 首次构建含依赖下载，单独给足
+    prebuild: auto                  # auto：mvn test/gradle test 自带编译，不再单独 compile
+    test_selection: true            # Surefire -Dtest / Gradle --tests
+    require_jdk: true               # 需要 javac；只有 JRE 时提前报错
+    offline: false                  # true → mvn -o / gradle --offline
+    maven_args: []                  # 追加参数，如 ["-DskipITs"]
+    gradle_args: []
+```
+
+执行链路：
+
+1. `prepare()` 校验 `java`、`javac`、构建工具（wrapper 优先）与 `test_cmd`，缺一即退出码 2；
+2. 需要预编译时先 `build()`（`prebuild: auto` 下 `mvn test` 自带编译，省一次 JVM 启动）；
+3. `run_tests()` 执行 `test_cmd`，Maven 自动追加 `-B -ntp`，从 `junit_path` **递归聚合**
+   `**/target/surefire-reports/TEST-*.xml`（多模块工程可直接用）；
+4. 有 XML 才算可信结果；**没有 XML 或 0 用例时记 ERROR**，避免“测试没跑”被当成 survived。
+
+生产语义上的几个关键点：
+
+* **旧报告不复用**：每次执行前清空报告目录，沙箱里残留的旧 XML 不会被当成本次结果；
+* **编译失败不冒充 killed**：无 XML 且输出命中 `COMPILATION ERROR` / `cannot find symbol`
+  等强特征时记 ERROR，提示“该变异体无效，不计入变异得分”；
+* **筛选失败自动回退**：`test_ids` 非空时用 `-Dtest=Class#method`（Gradle 为 `--tests`），
+  若一个用例都没命中则回退全量重跑，避免把空结果判成存活；单次筛选上限 64 个用例；
+* **批处理输出**：`-B -ntp` / `--console=plain`，日志无进度条噪声，便于报告与排障；
+* **超时**：`build_timeout_sec` 只管构建，`timeout_sec` 只管单个变异体的测试；超时按进程树终止。
+
+Java 变异限制：
+
+* 变异只有 4 类（关系、算术、布尔、条件常量），且为**独立符号交换**，不是 AST 级；
+  字符串拼接处的 `+` 等可能产生不可编译变异体（计 ERROR），报告中按 `engine_scores` 单独看；
+* 泛型 `List<String>` 会被遮蔽，不会误变异成 `List<=String>`；
+* 测试筛选依赖引擎传入 `test_ids`；Java 侧尚未接 JaCoCo 覆盖率映射，默认仍跑全量；
+* 只聚合 Surefire（或 Gradle test）报告，Failsafe 集成测试需把 `junit_path` 指向对应目录。
+
+可运行示例：`examples/java_demo`（Maven + JUnit 4，6 个变异体，基线 5 用例）。
+
+运维建议：
+
+* 首次执行会让 Maven 下载依赖，建议先单独跑一次基线（或 `mvn -q test`）预热 `~/.m2`，
+  再开始变异评估；`parallelism` 保持 2 以内，避免多个 Maven 进程争抢本地仓库；
+* 依赖已齐后可开 `adapter.offline: true`，减少联网解析导致的抖动；
+* CI 上建议 `prebuild: true`，把编译失败挡在测试之前，日志更短。
 
 ## 命令级接入（任意语言）
 
@@ -86,6 +148,7 @@ project:
 |------|---------------------|------|
 | python | `ast` | 内置 AST 变异 |
 | c | `llvm_ir → tree_sitter → fallback` | `auto` 自动选择；显式指定时缺依赖退出码 2 |
+| java | `java_rule` | 内置 4 类规则变异；`--strategy rule` 视为同义 |
 | 任意语言 | `rule`（配置 rule_files 时） | 规则化变异器 |
 
 * 每个变异体记录生成引擎（`engine` 字段），报告含 `engine_scores` 分引擎统计；

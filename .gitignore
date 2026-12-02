@@ -13,6 +13,10 @@ dist/
 .metatest/
 coverage.xml
 
+# Java 构建产物
+target/
+.gradle/
+
 # C 构建产物
 *.o
 *.obj

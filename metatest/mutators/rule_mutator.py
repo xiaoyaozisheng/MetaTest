@@ -75,14 +75,22 @@ class RuleMutator(Mutator):
     language = "rules"
     file_exts = ("*",)  # 由 include_globs 决定
 
-    def __init__(self, rules: list):
+    def __init__(self, rules: list, filter_by_operators: bool = False):
         self.rules = rules
+        # 用户规则文件是显式选择，默认不按内置算子白名单过滤；
+        # 内置语言规则（如 Java）打开此开关，让 --operators 生效。
+        self.filter_by_operators = filter_by_operators
+
+    def _active_rules(self, operators) -> list:
+        if not self.filter_by_operators or not operators:
+            return self.rules
+        allowed = set(operators)
+        return [r for r in self.rules if r["operator"] in allowed]
 
     def generate_for_file(self, rel_path: str, source: str, operators: list) -> list:
-        # 规则文件本身就是用户的显式选择：不按内置算子白名单过滤
         masked = _mask(source)
         mutations = []
-        for rule in self.rules:
+        for rule in self._active_rules(operators):
             for sym_from, sym_to in rule["swaps"]:
                 mutations.extend(
                     _swap_standalone(masked, source, sym_from, sym_to,
@@ -168,6 +176,10 @@ _OP_CHARS = set("=+-*/%<>&|^~!?:.,")
 _PREFIX_SYMBOLS = {"!", "~"}
 
 
+def _is_ident_char(ch: str) -> bool:
+    return bool(ch) and (ch.isalnum() or ch in "_$")
+
+
 def _prev_nonspace(masked, i):
     j = i - 1
     while j >= 0 and masked[j] in " \t\n\r":
@@ -176,7 +188,12 @@ def _prev_nonspace(masked, i):
 
 
 def _next_nonspace(masked, i):
-    j = i + 1
+    """从下标 i 起（含 i）返回第一个非空白字符。
+
+    调用方传入的是符号之后的第一个下标；早期实现从 i+1 起跳，
+    会让无空格的 ``a+b`` / ``a==b`` 全部漏检。
+    """
+    j = i
     while j < len(masked) and masked[j] in " \t\n\r":
         j += 1
     return masked[j] if j < len(masked) else ""
@@ -187,24 +204,38 @@ def _swap_standalone(masked: str, source: str, sym_from: str, sym_to: str,
     """在掩码文本中定位独立符号，返回 Mutation 列表。
 
     中缀符号（==、&&、+…）：两侧最近的非空字符需为标识符/数字/')' 与 标识符/数字/'('；
-    前缀符号（!、~）：右侧非空字符需为标识符，左侧不得为标识符（排除 a!=b 内部）。
+    前缀符号（!、~）：右侧非空字符需为标识符，紧邻左侧不得是 '='/'!'（排除 != 内部）。
     """
     out = []
     i = 0
     n = len(masked)
     slen = len(sym_from)
     prefix = sym_from in _PREFIX_SYMBOLS
+    # 关键字/标识符交换（true↔false、null↔0 等）：按词边界匹配，不走符号邻接规则
+    word = sym_from.isidentifier()
     while i <= n - slen:
         if masked[i:i + slen] != sym_from:
             i += 1
+            continue
+        if word:
+            before = masked[i - 1] if i > 0 else ""
+            after = masked[i + slen] if i + slen < n else ""
+            if (_is_ident_char(before) or _is_ident_char(after)):
+                i += 1
+                continue
+            out.append(Mutation(i, i + slen, sym_to, operator,
+                                f"规则交换 {sym_from} → {sym_to or '（删除）'}"))
+            i += slen
             continue
         if _part_of_longer(masked, i, slen, sym_from):
             i += 1
             continue
         if prefix:
             nxt = _next_nonspace(masked, i + slen)
-            prv = _prev_nonspace(masked, i)
-            if nxt and (nxt.isalnum() or nxt in "_(") and not (prv.isalnum() or prv in "_)$"):
+            prv = masked[i - 1] if i > 0 else ""
+            # 只看紧邻字符：!= / !== 已由 _part_of_longer 保护，
+            # 此处不再用“左侧是否为标识符”排除，否则 return !flag 会漏检
+            if nxt and (nxt.isalnum() or nxt in "_(") and prv not in "=!":
                 out.append(Mutation(i, i + slen, sym_to, operator,
                                     f"规则交换 {sym_from} → {sym_to or '（删除）'}"))
                 i += max(1, slen)

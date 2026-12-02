@@ -42,11 +42,11 @@ python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即
 
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
-`metatest precheck` 把仓库自带的 135 个用例按关注点分成三组跑完，并给出统一结论：
+`metatest precheck` 把仓库自带的 172 个用例按关注点分成三组跑完，并给出统一结论：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令适配器、插件、自检自身 | 66 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、自检自身 | 103 |
 | `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 44 |
 | `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 25 |
 
@@ -143,8 +143,9 @@ metatest allow / deny                    # 登记或撤销对某配置的信任�
 
 - **python**：AST 变异 + pytest/unittest（JUnit XML 统一结果输入）
 - **c**：tree-sitter 变异引擎（无依赖时词法级回退），支持 gcc / Make / CMake+CTest
+- **java**：Maven/Gradle 生产基线 —— 多模块 Surefire/Gradle JUnit XML 递归聚合、按测试筛选（`-Dtest`/`--tests`，未命中自动回退全量）、编译失败与测试失败分流（编译不过记 ERROR 不计分）、旧报告执行前清空；变异为内置 4 类规则（关系/算术/布尔/条件常量），泛型参数自动遮蔽。示例见 `examples/java_demo`
 - **command**：任意项目命令级接入 —— 提供 build/test 命令与结果格式即可获得 flaky 检测、结果校验与报告；配置 `mutation.rule_files` 后还能做**规则化变异**（universalmutator 思路，任意语言）
-- **策略注册表**：按语言自动选择变异策略（C: llvm_ir 插件插槽 → tree_sitter → fallback），CLI `--strategy` 可显式指定，报告含选择链与分引擎得分（`engine_scores`）
+- **策略注册表**：按语言自动选择变异策略（C: llvm_ir 插件插槽 → tree_sitter → fallback；Java: java_rule），CLI `--strategy` 可显式指定，报告含选择链与分引擎得分（`engine_scores`）
 - **第三方**：通过插件模板新增变异算子或适配器（见 [docs/adapters.md](docs/adapters.md)）
 
 ### 测试质量分析（FR-07）
@@ -164,8 +165,8 @@ metatest/
 ├── precheck.py     # 启动自检：功能/自动化/接口三组调度 + 报告
 ├── cli/            # CLI 入口（init/run/selftest/flaky/quality/report/plugins/ci/precheck/ui）
 ├── core/           # 调度引擎、沙箱、缓存、增量筛选、质量分析
-├── adapters/       # python / c / command 适配器 + 插件注册
-├── mutators/       # python AST 变异器、c tree-sitter 变异器
+├── adapters/       # python / c / java / command 适配器 + 插件注册
+├── mutators/       # python AST、c tree-sitter、java 规则变异器
 ├── metatests/      # 已知答案基准项目库（17 个，见 docs/selftest.md）
 ├── plugins/        # 插件加载与模板
 ├── report/         # HTML / JSON / JUnit XML 报告
@@ -219,4 +220,5 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 
 - ✅ M0-M3（本仓库）：Python CLI + Python/C 变异 + 调度/沙箱/缓存 + 报告 + CI 退出码 + 元测试自检 + flaky/弱断言/重复检测 + 插件模板
 - ✅ 软件化：本地 Web 控制台（中英双语 / 明暗主题 / SSE 实时日志）+ 单文件 exe 打包
-- ⏳ M4：Java/JS/Go 深度语法级变异适配器、Web 报告服务、LLM 辅助等价变异判定、SaaS 托管（见 PRD 4.3，暂未实现）
+- ✅ Java 生产基线：Maven/Gradle 构建、多模块 JUnit XML 聚合、测试筛选与回退、编译失败分流、离线/批处理参数（`examples/java_demo`）
+- ⏳ M4：Java/JS/Go 深度语法级变异适配器（Java 待接 tree-sitter-java 与 JaCoCo 测试筛选）、Web 报告服务、LLM 辅助等价变异判定、SaaS 托管（见 PRD 4.3）

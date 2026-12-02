@@ -443,7 +443,8 @@ def _infer_c_layout(target: Path) -> dict:
     }
 
 
-def _apply_inference(text: str, inferred: dict) -> str:
+def _apply_inference(text: str, inferred: dict,
+                     test_cmd_default: str = "python -m pytest -q") -> str:
     """把推断结果写进模板文本（保留模板注释结构）。"""
     import re
 
@@ -452,9 +453,43 @@ def _apply_inference(text: str, inferred: dict) -> str:
     text = re.sub(r'source_roots: \[[^\]]*\]', f'source_roots: {src_list}', text)
     text = re.sub(r'test_roots: \[[^\]]*\]', f'test_roots: {test_list}', text)
     if inferred.get("test_cmd"):
-        text = re.sub(r'test_cmd: "python -m pytest -q"[^\n]*',
-                      f'test_cmd: "{inferred["test_cmd"]}"', text)
+        pattern = rf'test_cmd: "{re.escape(test_cmd_default)}"[^\n]*'
+        text = re.sub(pattern, lambda _m: f'test_cmd: "{inferred["test_cmd"]}"', text)
     return text
+
+
+def _infer_java_layout(target: Path) -> dict:
+    """推断 Java 项目布局与构建工具（确定性规则）。"""
+    has_maven = any((target / f).exists() for f in ("pom.xml", "mvnw", "mvnw.cmd"))
+    has_gradle = any((target / f).exists() for f in (
+        "build.gradle", "build.gradle.kts", "settings.gradle",
+        "settings.gradle.kts", "gradlew", "gradlew.bat",
+    ))
+    build_tool = "gradle" if has_gradle and not has_maven else "maven"
+
+    source_roots = []
+    if (target / "src" / "main" / "java").is_dir():
+        source_roots = ["src/main/java"]
+    elif (target / "src").is_dir():
+        source_roots = ["src"]
+    test_roots = []
+    if (target / "src" / "test" / "java").is_dir():
+        test_roots = ["src/test/java"]
+    elif (target / "src" / "test").is_dir():
+        test_roots = ["src/test"]
+
+    if build_tool == "maven":
+        test_cmd, junit_path = "mvn -q test", "target/surefire-reports"
+    else:
+        test_cmd, junit_path = "gradle test --console=plain", "build/test-results/test"
+    return {
+        "source_roots": source_roots or ["src/main/java"],
+        "test_roots": test_roots or ["src/test/java"],
+        "build_tool": build_tool,
+        "test_cmd": test_cmd,
+        "junit_path": junit_path,
+        "inferred": bool(has_maven or has_gradle or source_roots or test_roots),
+    }
 
 
 def cmd_init(args, out: Output) -> int:
@@ -479,6 +514,20 @@ def cmd_init(args, out: Output) -> int:
             text = _apply_inference(text, inferred)
             out(f"[init] 推断布局: source_roots={inferred['source_roots']} "
                 f"test_roots={inferred['test_roots']}（构建命令仍需按工具链确认）")
+    elif language == "java":
+        import re
+
+        inferred = _infer_java_layout(target)
+        text = _apply_inference(text, inferred, test_cmd_default="mvn -q test")
+        text = re.sub(r"build_tool: \w+", f"build_tool: {inferred['build_tool']}", text)
+        text = re.sub(r'junit_path: "[^"]*"',
+                      lambda _m: f'junit_path: "{inferred["junit_path"]}"', text)
+        if inferred["inferred"]:
+            out(f"[init] 推断布局: build_tool={inferred['build_tool']} "
+                f"source_roots={inferred['source_roots']} test_roots={inferred['test_roots']}")
+        else:
+            out("[init] 未发现 pom.xml/build.gradle，按 Maven 默认模板生成；"
+                "请确认 build_tool 与目录结构")
     cfg_path.write_text(text, encoding="utf-8")
     from metatest.config import grant_trust
 
@@ -659,7 +708,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--operators", default=None, help="逗号分隔算子白名单（覆盖配置）")
     p.add_argument("--exclude-operators", default=None, help="逗号分隔算子黑名单")
     p.add_argument("--strategy", default=None,
-                   help="变异策略（覆盖配置）: auto / ast / tree_sitter / fallback / llvm_ir")
+                   help="变异策略（覆盖配置）: auto / ast / tree_sitter / fallback / "
+                        "java_rule / llvm_ir")
     p.add_argument("--parallel", type=int, default=None, help="并行度（覆盖配置）")
     p.add_argument("--timeout", type=float, default=None, help="单变异体超时秒数（覆盖配置）")
     p.add_argument("--no-cache", action="store_true", help="禁用结果缓存")
@@ -713,7 +763,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("init", parents=[qv], help="生成 metatest.yaml（含布局推断与信任登记）")
     p.add_argument("dir", nargs="?", default=None, help="目标目录（默认当前目录）")
-    p.add_argument("--language", default=None, choices=["python", "c", "command", None],
+    p.add_argument("--language", default=None, choices=["python", "c", "java", "command", None],
                    help="项目语言（默认自动探测）")
     p.add_argument("--force", action="store_true", help="覆盖已有配置")
     p.set_defaults(func=cmd_init)

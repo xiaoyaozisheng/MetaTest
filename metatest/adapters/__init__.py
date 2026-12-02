@@ -7,12 +7,14 @@ from pathlib import Path
 from metatest.adapters.base import BaseAdapter
 from metatest.adapters.c_adapter import CAdapter
 from metatest.adapters.command_adapter import CommandAdapter
+from metatest.adapters.java_adapter import JavaAdapter
 from metatest.adapters.python_adapter import PythonAdapter
 from metatest.errors import AdapterError
 
 ADAPTER_REGISTRY: dict = {
     "python": PythonAdapter,
     "c": CAdapter,
+    "java": JavaAdapter,
     "command": CommandAdapter,
 }
 

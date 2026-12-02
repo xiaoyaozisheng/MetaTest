@@ -1,0 +1,31 @@
+# MetaTest 演示配置（Java / Maven + JUnit 4）
+project:
+  name: java_demo
+  language: java
+  build_cmd: ""
+  test_cmd: "mvn -q test"
+  test_result_format: junit_xml
+  source_roots: ["src/main/java"]
+  test_roots: ["src/test/java"]
+  junit_path: "target/surefire-reports"
+  parallelism: 2
+  timeout_sec: 300
+  adapter:
+    build_tool: maven
+
+mutation:
+  operators: all
+  incremental: false
+  fail_fast: false
+
+quality_gate:
+  enabled: true
+  min_mutation_score: null
+
+flaky:
+  enabled: false
+  runs: 3
+
+report:
+  formats: [html, json, junit_xml]
+  output_dir: .metatest/report

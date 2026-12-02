@@ -27,6 +27,12 @@
 | metatests/c_mutant_kill | 9 | 9 | 0 | 100.0% | 0 |
 | metatests/c_must_pass | 22 | 20 | 2 | 90.9% | 0 |
 
+**Java（1 个，规则变异 + 生产基线）**
+
+| 项目 | 变异体 | killed | survived | 得分 | 报告退出码 |
+|------|--------|--------|----------|------|-----------|
+| examples/java_demo | 6 | 2 | 4 | 33.3% | 0 |
+
 ## 2. selftest 正确识别必失败、跳过、超时、弱断言、flaky 基准项目 ✅
 
 `metatest selftest`：**17/17 通过，自检通过率 100%**（C 用例在本机有 gcc，实际执行）。
@@ -103,7 +109,9 @@ killed/survived/timeout/equivalent/error 计数、每文件得分条、**漏测�
 | 安全边界 | 无 `X-Metatest-Client` 头的 POST → 403；非法 Host → 403；报告路径穿越 → 400；未信任配置需二次确认 | ✅ tests/test_web.py::TestSecurity |
 | 单文件可执行程序 | `python scripts/build_exe.py` | ✅ `dist/MetaTest.exe`（约 25 MB），`frozen=true` 下静态资源与 17 个基准项目均可用 |
 | 中英双语 / 明暗主题 | 界面切换 + `?lang=en&theme=dark` 深链 | ✅ |
-| 启动自检（功能+自动化+接口） | `metatest precheck` 三组分别执行 | ✅ 66 + 44 + 25 = 135 passed，退出码 0 |
+| 启动自检（功能+自动化+接口） | `metatest precheck` 三组分别执行 | ✅ 103 + 44 + 25 = 172 passed，退出码 0 |
+| Java 生产基线 | `metatest run --config examples/java_demo/metatest.yaml` | ✅ 基线 5 用例（4.2s，`prebuild: auto` 跳过单独编译）；6 变异体 2 killed / 4 survived / 33.3% / 0 error |
+| Java 多模块与筛选 | Surefire 多目录递归聚合、`-Dtest=Class#method`、筛选未命中回退全量 | ✅ `tests/test_java_adapter.py::TestJavaProduction`（16 例）；真实 Maven 单方法筛选 1 用例 3.6s |
 | 控制台启动自动自检 | `metatest ui` / `MetaTest.exe` 默认后台执行，顶部横幅展示 | ✅ 横幅通过/失败/运行中三态；`--no-precheck` 可关闭 |
 | 纯 exe 降级路径 | 无 pytest 套件时内置 17 基准 + HTTP 接口探活 | ✅ `mode=builtin`，17 + 3 = 20 passed |
 | 打包版自检 | `MetaTest.exe --precheck-groups api`（frozen） | ✅ 找到仓库套件与 `D://Python`，25 passed；`--precheck blocking` 先跑完再开界面 |
@@ -111,7 +119,8 @@ killed/survived/timeout/equivalent/error 计数、每文件得分条、**漏测�
 
 ## 平台自身测试
 
-`python -m pytest tests/`：**135 passed**（配置/算子/判定/得分/JUnit/引擎/缓存/增量/
-质量/报告/命令适配器/selftest/插件/CLI 退出码 + 启动自检 19 例 + Web 控制台 API 25 例），
+`python -m pytest tests/`：**172 passed**（配置/算子/判定/得分/JUnit/引擎/缓存/增量/
+质量/报告/命令/Java 适配器/selftest/插件/CLI 退出码 + 启动自检 19 例 + Web 控制台 API 25 例
++ Java 生产基线 37 例），
 Windows 11 + Python 3.13 实测；`tests/test_testmap.py` 中依赖 pytest-cov 的 3 例在缺少
 该可选依赖时自动跳过。
