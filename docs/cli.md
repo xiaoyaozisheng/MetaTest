@@ -22,14 +22,46 @@ metatest python [--config metatest.yaml] [--project-root DIR] [--set EXE] [--cle
 （用户级存储 `~/.metatest/interpreters.json`，不写入仓库配置）。
 解决「PATH 上的 python 没装 pytest → 基线 0 个用例」的典型问题。
 
+## metatest precheck
+
+```bash
+metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] [--no-write] [--list]
+```
+
+启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
+**功能测试**（66）→ **自动化测试**（44）→ **接口测试**（25），合计 135 个用例。
+
+| 分组 | 覆盖 | 来源 |
+|------|------|------|
+| `functional` | 配置解析、变异算子、判定/评分、报告、命令适配器、插件、启动自检自身 | `test_platform` + `test_regressions` + `test_precheck` |
+| `automation` | 调度引擎、缓存/增量、质量分析、自检、测试映射、策略链 | `test_platform` + `test_testmap` + `test_ecosystem` |
+| `api` | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | `test_web` |
+
+* 单组超时默认 900 秒，超时会终止整个进程树；
+* 结果写 `~/.metatest/precheck_last.json`，历史追加 `precheck_history.jsonl`；
+* 退出码：`0` 通过、`3` 有用例失败、`2` 环境不可用（无 pytest / 未收集到用例）；
+* 找不到 pytest 套件或含 pytest 的解释器时，自动降级为「17 个内置基准 + 对自身
+  HTTP 接口探活」，报告中 `mode` 为 `builtin`。
+
+独立脚本与登录自启动（可选）：
+
+```bat
+python scripts\startup_check.py
+scripts\startup_check.bat
+
+schtasks /Create /SC ONLOGON /TN MetaTestStartupCheck /TR "\"D:\Python\python.exe\" \"C:\path\to\MetaTest\scripts\startup_check.py\" --quiet"
+```
+
 ## metatest ui
 
 ```bash
 metatest ui [--host 127.0.0.1] [--port N] [--no-browser] [--project DIR]
+            [--precheck background|blocking|off] [--precheck-groups ...] [--no-precheck]
 ```
 
 启动本地 Web 控制台（仅回环监听），自动打开浏览器。界面上的每次操作都等价于对应 CLI 命令，
-结果与退出码语义一致。详见 [web-console.md](web-console.md)。
+结果与退出码语义一致。启动时默认在后台跑一遍 `metatest precheck`（`--no-precheck` 关闭），
+界面顶部横幅显示结论。详见 [web-console.md](web-console.md)。
 
 ## metatest run（核心命令）
 

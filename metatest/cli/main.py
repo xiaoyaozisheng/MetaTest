@@ -565,14 +565,56 @@ def cmd_python(args, out: Output) -> int:
 
 
 # ---------------------------------------------------------------------------
+# metatest precheck（启动自检：功能 + 自动化 + 接口）
+# ---------------------------------------------------------------------------
+
+
+def cmd_precheck(args, out: Output) -> int:
+    from metatest import precheck
+
+    if args.list:
+        out.important("可用分组：")
+        for g in precheck.GROUPS:
+            out(f"  {g['key']:<11} {g['title']}  —  {g['desc']}")
+        out("用法: metatest precheck [--groups functional,automation,api]")
+        return EXIT_OK
+
+    try:
+        selected = precheck.select_groups(args.groups)
+    except ValueError as e:
+        out.important(f"[precheck] {e}")
+        return EXIT_PLATFORM
+
+    if args.json:
+        out.quiet = True
+    report = precheck.run_precheck(
+        groups=[g["key"] for g in selected],
+        timeout=args.timeout,
+        progress=out,
+        write=not args.no_write,
+    )
+
+    if report["status"] != "passed":
+        for group in report["groups"]:
+            if group["status"] in ("failed", "error") and group["output_tail"]:
+                out.important("")
+                out.important(f"--- {group['title']} 输出（尾部）---")
+                out.important(group["output_tail"])
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    return precheck.exit_code_for(report)
+
+
+# ---------------------------------------------------------------------------
 # metatest ui（本地 Web 控制台）
 # ---------------------------------------------------------------------------
 
 
 def cmd_ui(args, out: Output) -> int:
-    from metatest.web.launcher import _free_port
+    from metatest.web.launcher import _free_port, init_console
     from metatest.web.server import serve
 
+    init_console()
     port = args.port or _free_port(args.host)
     return serve(
         host=args.host,
@@ -580,6 +622,8 @@ def cmd_ui(args, out: Output) -> int:
         open_browser=not args.no_browser,
         project=args.project,
         out=out.important,
+        precheck="off" if args.no_precheck else args.precheck,
+        precheck_groups=args.precheck_groups,
     )
 
 
@@ -691,11 +735,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--clear", action="store_true", help="恢复自动探测")
     p.set_defaults(func=cmd_python)
 
+    p = sub.add_parser("precheck", parents=[qv],
+                       help="启动自检：功能测试 + 自动化 + 接口测试")
+    p.add_argument("--groups", default=None,
+                   help="只跑指定分组（functional,automation,api，逗号分隔）")
+    p.add_argument("--timeout", type=float, default=900, help="单组超时秒数（默认 900）")
+    p.add_argument("--json", action="store_true", help="输出完整 JSON 报告")
+    p.add_argument("--no-write", action="store_true", help="不写 ~/.metatest 报告与历史")
+    p.add_argument("--list", action="store_true", help="列出分组后退出")
+    p.set_defaults(func=cmd_precheck)
+
     p = sub.add_parser("ui", parents=[qv], help="启动本地 Web 控制台（浏览器界面）")
     p.add_argument("--host", default="127.0.0.1", help="监听地址（默认仅本机）")
     p.add_argument("--port", type=int, default=0, help="端口（默认自动选择）")
     p.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     p.add_argument("--project", default=None, help="启动后直接打开某个项目目录")
+    p.add_argument("--precheck", default="background", choices=["background", "blocking", "off"],
+                   help="启动自检模式：background 后台跑（默认）/ blocking 先跑完再开界面 / off 关闭")
+    p.add_argument("--precheck-groups", default=None,
+                   help="启动自检只跑部分分组（如 functional,api）")
+    p.add_argument("--no-precheck", action="store_true", help="等同于 --precheck off")
     p.set_defaults(func=cmd_ui)
 
     return parser

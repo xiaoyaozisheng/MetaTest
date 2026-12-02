@@ -442,3 +442,34 @@ textarea.input { font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
 
 .suggest { display: flex; gap: 9px; padding: 10px 12px; border-radius: 8px; background: var(--accent-weak); color: var(--text-2); font-size: 12px; line-height: 1.55; }
 .suggest .ico { fill: var(--accent); }
+
+/* --------------------------------------------------- 启动自检横幅 */
+.precheck-wrap { max-width: 1240px; width: 100%; margin: 0 auto; padding: 0 28px; }
+.precheck {
+  margin-top: 16px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--surface); box-shadow: var(--shadow);
+  font-size: 12.5px; overflow: hidden;
+}
+.precheck-line { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
+.precheck-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--neutral); }
+.precheck.passed { border-color: color-mix(in srgb, var(--ok) 32%, var(--line)); }
+.precheck.passed .precheck-dot { background: var(--ok); }
+.precheck.failed { border-color: color-mix(in srgb, var(--bad) 42%, var(--line)); background: var(--bad-weak); }
+.precheck.failed .precheck-dot { background: var(--bad); }
+.precheck.running { border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
+.precheck.running .precheck-dot { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.precheck-title { font-weight: 600; }
+.precheck-meta { color: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.precheck-spacer { flex: 1; }
+.precheck-details { border-top: 1px dashed var(--line); padding: 4px 12px 8px; }
+.precheck-details summary { cursor: pointer; color: var(--text-2); font-size: 11.5px; padding: 4px 0; }
+.precheck-row {
+  display: grid; grid-template-columns: 16px 96px 1fr auto; gap: 8px;
+  align-items: center; padding: 5px 0; border-top: 1px solid var(--line);
+  font-size: 11.5px;
+}
+.precheck-row:first-of-type { border-top: none; }
+.precheck-row .mono { font-family: var(--mono); color: var(--muted); }
+.precheck-row .why { color: var(--bad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.precheck-row .why.ok { color: var(--muted); }

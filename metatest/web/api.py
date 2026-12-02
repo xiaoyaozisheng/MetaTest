@@ -484,6 +484,21 @@ def assign_interpreter(path: str, executable: str | None) -> dict:
     return interpreters(str(root))
 
 
+def precheck_status() -> dict:
+    """启动自检状态：正在运行的标记 + 最近一次报告（供顶部横幅展示）。"""
+    from metatest import precheck
+
+    running = precheck.running_state()
+    return {
+        "running": bool(running),
+        "started_at": (running or {}).get("started_at"),
+        "mode": (running or {}).get("mode"),
+        "groups": (running or {}).get("groups") or [],
+        "last": precheck.load_last(),
+        "report_path": str(precheck.REPORT_PATH),
+    }
+
+
 def selftest_cases() -> list:
     from metatest.selftest.runner import discover_cases
 

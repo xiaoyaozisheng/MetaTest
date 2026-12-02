@@ -91,6 +91,12 @@ const I18N = {
     'interp.auto': '自动探测', 'interp.use': '使用此解释器', 'interp.current': '已绑定',
     'interp.pytestOk': 'pytest 可用', 'interp.pytestMissing': 'pytest 缺失', 'interp.self': 'MetaTest 自身',
     'interp.autoMode': '自动探测中', 'interp.change': '已切换解释器',
+    'precheck.running': '启动自检运行中', 'precheck.passed': '启动自检通过',
+    'precheck.failed': '启动自检失败', 'precheck.details': '分组明细',
+    'precheck.hide': '忽略本次', 'precheck.cases': '用例', 'precheck.mode.pytest': 'pytest 套件',
+    'precheck.mode.builtin': '内置基准 + 接口探活', 'precheck.hint': '启动时自动跑功能测试 + 自动化 + 接口测试',
+    'precheck.g.passed': '通过', 'precheck.g.failed': '失败', 'precheck.g.error': '异常',
+    'precheck.g.skipped': '跳过', 'precheck.finished': '完成于',
 
     'modal.pickProject': '选择项目目录', 'modal.hint': '含 metatest.yaml 的目录会标记为已接入；其它目录可在打开后初始化。',
     'modal.up': '上一级', 'modal.use': '使用此目录', 'modal.noDirs': '没有子目录',
@@ -193,6 +199,12 @@ const I18N = {
     'interp.auto': 'Auto-detect', 'interp.use': 'Use this interpreter', 'interp.current': 'assigned',
     'interp.pytestOk': 'pytest ok', 'interp.pytestMissing': 'pytest missing', 'interp.self': 'MetaTest itself',
     'interp.autoMode': 'auto-detecting', 'interp.change': 'Interpreter updated',
+    'precheck.running': 'Startup self-check running', 'precheck.passed': 'Startup self-check passed',
+    'precheck.failed': 'Startup self-check failed', 'precheck.details': 'Group details',
+    'precheck.hide': 'Dismiss', 'precheck.cases': 'cases', 'precheck.mode.pytest': 'pytest suite',
+    'precheck.mode.builtin': 'built-in baselines + API probe', 'precheck.hint': 'Runs functional + automation + API tests on startup',
+    'precheck.g.passed': 'passed', 'precheck.g.failed': 'failed', 'precheck.g.error': 'error',
+    'precheck.g.skipped': 'skipped', 'precheck.finished': 'finished',
 
     'modal.pickProject': 'Choose a project directory', 'modal.hint': 'Directories with metatest.yaml are marked as onboarded; others can be initialized after opening.',
     'modal.up': 'Up', 'modal.use': 'Use this directory', 'modal.noDirs': 'No subdirectories',
@@ -230,6 +242,8 @@ const state = {
   quality: null,
   selftest: null,
   selftestCases: [],
+  precheck: null,
+  precheckTimer: null,
   interpreters: null,
   interpLoading: false,
   interpFailed: null,
@@ -422,6 +436,101 @@ function applyStaticI18n() {
   if (modalTitle) modalTitle.textContent = t('modal.pickProject');
 }
 
+/* ---------------------------------------------------------- 启动自检横幅 */
+
+function groupStatusText(status) {
+  return t('precheck.g.' + (status || 'skipped'));
+}
+
+function renderPrecheck() {
+  const host = $('#precheckBanner');
+  if (!host) return;
+  const data = state.precheck;
+  if (!data) { host.innerHTML = ''; return; }
+
+  if (data.running) {
+    ensurePrecheckPoll();
+    host.innerHTML = `
+      <div class="precheck-wrap"><div class="precheck running">
+        <div class="precheck-line">
+          <span class="precheck-dot"></span>
+          <span class="precheck-title">${esc(t('precheck.running'))}</span>
+          <span class="precheck-meta">${esc((data.groups || []).join(' · '))}</span>
+          <span class="precheck-spacer"></span>
+          <span class="precheck-meta">${esc(data.started_at || '')}</span>
+        </div>
+      </div></div>`;
+    return;
+  }
+
+  const last = data.last;
+  if (!last) { host.innerHTML = ''; return; }
+  const ok = last.status === 'passed';
+  if (ok && localStorage.getItem('mt.precheckDismissed') === last.finished_at) {
+    host.innerHTML = '';
+    return;
+  }
+
+  const totals = last.totals || {};
+  const rows = (last.groups || []).map(g => {
+    const icon = g.status === 'passed' ? '✓' : (g.status === 'failed' ? '✗' : (g.status === 'error' ? '!' : '–'));
+    const counts = `${g.passed || 0} ${esc(t('precheck.cases'))}`
+      + (g.failed ? ` · ${g.failed} ${esc(groupStatusText('failed'))}` : '')
+      + (g.skipped ? ` · ${g.skipped} ${esc(groupStatusText('skipped'))}` : '');
+    return `<div class="precheck-row">
+      <span style="color:${g.status === 'passed' ? 'var(--ok)' : (g.status === 'failed' || g.status === 'error' ? 'var(--bad)' : 'var(--muted)')}">${icon}</span>
+      <span>${esc(g.title)}</span>
+      <span class="mono">${counts} · ${esc(fmtDur(g.duration_sec))}</span>
+      <span class="why ${g.status === 'passed' ? 'ok' : ''}" title="${esc(g.reason || '')}">${esc(g.reason || '')}</span>
+    </div>`;
+  }).join('');
+
+  const meta = `${last.mode === 'builtin' ? t('precheck.mode.builtin') : t('precheck.mode.pytest')}`
+    + ` · ${totals.passed || 0} ${t('precheck.cases')}`
+    + (totals.skipped ? ` · ${totals.skipped} ${t('precheck.g.skipped')}` : '')
+    + ` · ${fmtDur(last.duration_sec)}`;
+
+  host.innerHTML = `
+    <div class="precheck-wrap"><div class="precheck ${ok ? 'passed' : 'failed'}">
+      <div class="precheck-line">
+        <span class="precheck-dot"></span>
+        <span class="precheck-title">${esc(ok ? t('precheck.passed') : t('precheck.failed'))}</span>
+        <span class="precheck-meta">${esc(meta)}</span>
+        <span class="precheck-spacer"></span>
+        ${!ok ? `<span class="precheck-meta">${esc(t('precheck.finished'))} ${esc(String(last.finished_at || '').replace('T', ' '))}</span>` : ''}
+        ${ok ? `<button class="btn small" data-precheck-dismiss="1">${esc(t('precheck.hide'))}</button>` : ''}
+      </div>
+      <details class="precheck-details" ${ok ? '' : 'open'}>
+        <summary>${esc(t('precheck.details'))} · ${esc(t('precheck.hint'))}</summary>
+        ${rows}
+      </details>
+    </div></div>`;
+
+  const dismiss = host.querySelector('[data-precheck-dismiss]');
+  if (dismiss) dismiss.addEventListener('click', () => {
+    localStorage.setItem('mt.precheckDismissed', last.finished_at || '');
+    renderPrecheck();
+  });
+}
+
+function ensurePrecheckPoll() {
+  if (state.precheckTimer) return;
+  state.precheckTimer = setTimeout(async () => {
+    state.precheckTimer = null;
+    await refreshPrecheck();
+  }, 4000);
+}
+
+async function refreshPrecheck() {
+  try {
+    state.precheck = await api('/api/precheck');
+  } catch {
+    return;
+  }
+  renderPrecheck();
+  if (state.precheck && state.precheck.running) ensurePrecheckPoll();
+}
+
 function render() {
   document.documentElement.dataset.theme = state.theme;
   document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
@@ -437,6 +546,7 @@ function render() {
     selftest: viewSelftest, project: viewProject,
   };
   view.innerHTML = (renderers[state.view] || viewOverview)();
+  renderPrecheck();
   bindView();
   restoreConsole();
   if (state.view === 'project' && state.project && state.project.language === 'python') {
@@ -1675,6 +1785,7 @@ async function boot() {
     state.selftestCases = (await api('/api/selftest/cases')).cases || [];
     const lastSelf = await api('/api/selftest/last').catch(() => null);
     if (lastSelf && lastSelf.result) state.selftest = lastSelf.result;
+    state.precheck = await api('/api/precheck').catch(() => null);
   } catch (e) {
     toast('无法连接本地服务: ' + e.message, 'error');
     return;

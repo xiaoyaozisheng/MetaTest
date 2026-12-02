@@ -103,10 +103,15 @@ killed/survived/timeout/equivalent/error 计数、每文件得分条、**漏测�
 | 安全边界 | 无 `X-Metatest-Client` 头的 POST → 403；非法 Host → 403；报告路径穿越 → 400；未信任配置需二次确认 | ✅ tests/test_web.py::TestSecurity |
 | 单文件可执行程序 | `python scripts/build_exe.py` | ✅ `dist/MetaTest.exe`（约 25 MB），`frozen=true` 下静态资源与 17 个基准项目均可用 |
 | 中英双语 / 明暗主题 | 界面切换 + `?lang=en&theme=dark` 深链 | ✅ |
+| 启动自检（功能+自动化+接口） | `metatest precheck` 三组分别执行 | ✅ 66 + 44 + 25 = 135 passed，退出码 0 |
+| 控制台启动自动自检 | `metatest ui` / `MetaTest.exe` 默认后台执行，顶部横幅展示 | ✅ 横幅通过/失败/运行中三态；`--no-precheck` 可关闭 |
+| 纯 exe 降级路径 | 无 pytest 套件时内置 17 基准 + HTTP 接口探活 | ✅ `mode=builtin`，17 + 3 = 20 passed |
+| 打包版自检 | `MetaTest.exe --precheck-groups api`（frozen） | ✅ 找到仓库套件与 `D://Python`，25 passed；`--precheck blocking` 先跑完再开界面 |
+| 控制台中文输出 | exe 启动日志 | ✅ 切到 CP65001 + UTF-8，不再乱码 |
 
 ## 平台自身测试
 
-`python -m pytest tests/`：**115 passed**（配置/算子/判定/得分/JUnit/引擎/缓存/增量/
-质量/报告/命令适配器/selftest/插件/CLI 退出码 + Web 控制台 API 20 例），
+`python -m pytest tests/`：**135 passed**（配置/算子/判定/得分/JUnit/引擎/缓存/增量/
+质量/报告/命令适配器/selftest/插件/CLI 退出码 + 启动自检 19 例 + Web 控制台 API 25 例），
 Windows 11 + Python 3.13 实测；`tests/test_testmap.py` 中依赖 pytest-cov 的 3 例在缺少
 该可选依赖时自动跳过。

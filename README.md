@@ -40,6 +40,39 @@ python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即
 
 ![MetaTest 控制台](docs/screenshots/overview.png)
 
+### 启动自检：功能测试 + 自动化 + 接口测试
+
+`metatest precheck` 把仓库自带的 135 个用例按关注点分成三组跑完，并给出统一结论：
+
+| 分组 | 覆盖 | 用例数 |
+|------|------|-------|
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令适配器、插件、自检自身 | 66 |
+| `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 44 |
+| `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 25 |
+
+```bash
+metatest precheck                        # 三组全跑，失败时打印对应分组输出尾部
+metatest precheck --groups api           # 只跑接口测试
+metatest precheck --json                 # 机器可读报告（CI 用）
+python scripts/startup_check.py          # 独立脚本（可双击 startup_check.bat）
+```
+
+* **控制台启动时自动跑**：`metatest ui` / `MetaTest.exe` 默认在后台执行一遍，
+  不阻塞界面；顶部横幅显示通过/失败/运行中，可展开看每组明细。
+  `--no-precheck` 关闭，`--precheck blocking` 改为先跑完再开界面，
+  `--precheck-groups functional,api` 只跑部分分组；`METATEST_PRECHECK=0` 同样可关闭。
+* **报告**：`~/.metatest/precheck_last.json`（最近一次）、`precheck_history.jsonl`（历史）、
+  `precheck.log`（本次日志）。
+* **退出码**：0 通过；3 有用例失败；2 环境不可用（找不到 pytest / 未收集到用例）。
+* **纯 exe 环境**：找不到 pytest 套件或含 pytest 的解释器时，降级为「17 个内置基准
+  + 对自身 HTTP 接口探活」，仍覆盖功能与接口两条线，报告里 `mode` 为 `builtin`。
+* **耗时**：全量约 4 分钟（自动化组的引擎/编译基准占大头）；想更快可用
+  `--precheck-groups functional,api`（约 1 分钟）。
+
+挂到 Windows 登录启动（可选）：用「任务计划程序」新建登录触发任务，程序填 Python
+解释器，参数填 `scripts\startup_check.py --quiet`；等价的 `schtasks` 命令见
+[docs/cli.md](docs/cli.md#metatest-precheck)。
+
 ### CLI 退出码（PRD FR-09）
 
 | 退出码 | 含义 |
@@ -62,6 +95,7 @@ metatest report --results results.json --format html --out report.html
 metatest ci github                       # 输出官方 GitHub Actions 模板
 metatest ci gitlab                       # 输出官方 GitLab CI 模板
 metatest ui [--project DIR --port N]     # 启动本地 Web 控制台（浏览器界面）
+metatest precheck [--groups ...]         # 启动自检：功能 + 自动化 + 接口测试
 metatest plugins template                # 导出插件模板（新增变异算子/适配器）
 metatest allow / deny                    # 登记或撤销对某配置的信任（用户级存储）
 ```
@@ -127,7 +161,8 @@ metatest allow / deny                    # 登记或撤销对某配置的信任�
 
 ```
 metatest/
-├── cli/            # CLI 入口（init/run/selftest/flaky/quality/report/plugins/ci/ui）
+├── precheck.py     # 启动自检：功能/自动化/接口三组调度 + 报告
+├── cli/            # CLI 入口（init/run/selftest/flaky/quality/report/plugins/ci/precheck/ui）
 ├── core/           # 调度引擎、沙箱、缓存、增量筛选、质量分析
 ├── adapters/       # python / c / command 适配器 + 插件注册
 ├── mutators/       # python AST 变异器、c tree-sitter 变异器

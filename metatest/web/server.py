@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
 import socket
 import sys
@@ -199,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/selftest/last":
             self._json({"result": api.last_selftest()})
             return
+        if path == "/api/precheck":
+            self._json(api.precheck_status())
+            return
         raise ApiError(f"未知接口: {path}", 404, "not_found")
 
     # -- POST 处理 -------------------------------------------------------
@@ -362,18 +366,68 @@ def create_server(host: str = "127.0.0.1", port: int = 0, verbose: bool = False,
     return httpd
 
 
+def _start_precheck(mode: str, groups, timeout: float, out) -> None:
+    """启动自检：默认后台跑，不阻塞界面；失败也不阻止控制台启动。"""
+    from metatest import precheck
+
+    if mode == "off":
+        return
+    label = f"（{groups}）" if groups else "（功能测试 + 自动化 + 接口测试）"
+    if mode == "blocking":
+        out(f"[precheck] 启动自检{label}…可用 --no-precheck 跳过")
+        try:
+            report = precheck.run_precheck(groups=groups, timeout=timeout, progress=out)
+        except Exception as e:  # 自检本身出错不应阻止控制台
+            out(f"[precheck] 自检异常: {e}")
+            return
+        if report["status"] != "passed":
+            out("[precheck] 自检未通过，界面仍会启动；顶部横幅可查看明细。")
+            for group in report["groups"]:
+                if group["status"] in ("failed", "error") and group.get("output_tail"):
+                    out(f"[precheck] --- {group['title']} 输出（尾部）---")
+                    for line in group["output_tail"].splitlines()[-15:]:
+                        out(line)
+        return
+
+    out(f"[precheck] 启动自检{label}已在后台运行；--no-precheck 可跳过")
+
+    def worker():
+        try:
+            report = precheck.run_precheck(groups=groups, timeout=timeout)
+            out(f"[precheck] {report['summary_line']}")
+            if report["status"] != "passed":
+                out("[precheck] 明细: 界面顶部横幅 / ~/.metatest/precheck_last.json")
+        except Exception as e:
+            out(f"[precheck] 自检异常: {e}")
+
+    threading.Thread(target=worker, name="metatest-precheck", daemon=True).start()
+
+
 def serve(host: str = "127.0.0.1", port: int = 0, open_browser: bool = True,
-          project: str | None = None, out=None) -> int:
+          project: str | None = None, out=None, precheck: str = "background",
+          precheck_groups=None, precheck_timeout: float = 900) -> int:
     out = out or (lambda msg: print(msg, flush=True))
     httpd = create_server(host, port)
     actual_port = httpd.server_address[1]
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{actual_port}/"
     if project:
         url += f"?project={project}"
+
+    env = os.environ.get("METATEST_PRECHECK", "").strip().lower()
+    mode = "off" if env in ("0", "false", "off", "no") else precheck
+
+    # blocking：先把自检跑完再对外宣布"已启动"，否则横幅和浏览器会早于服务就绪
+    if mode == "blocking":
+        _start_precheck(mode, precheck_groups, precheck_timeout, out)
+
     out("=" * 62)
     out(f"MetaTest 控制台已启动: {url}")
     out("仅监听本机回环地址；关闭此窗口或按 Ctrl+C 退出。")
     out("=" * 62)
+
+    if mode != "blocking":
+        _start_precheck(mode, precheck_groups, precheck_timeout, out)
+
     if open_browser:
         def _open():
             time.sleep(0.6)

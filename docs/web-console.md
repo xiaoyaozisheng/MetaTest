@@ -20,6 +20,46 @@ MetaTest 除了 CLI，还提供一个**本地浏览器控制台**：不用记命
 | `--host H` | 监听地址（默认 `127.0.0.1`，不建议改） |
 | `--no-browser` | 不自动开浏览器（服务器/远程场景） |
 | `--project DIR` | 启动后直接打开该目录 |
+| `--precheck background\|blocking\|off` | 启动自检模式（默认 background） |
+| `--precheck-groups functional,api` | 只跑部分自检分组 |
+| `--no-precheck` | 关闭启动自检（等同 `--precheck off`） |
+
+## 启动自检（每次启动自动跑全量测试）
+
+![启动自检横幅](screenshots/precheck.png)
+
+控制台启动时会自动在**后台**执行一遍 `metatest precheck`，把
+**功能测试（66）+ 自动化（44）+ 接口测试（25）** 三组跑完，不阻塞界面：
+
+* 顶部横幅显示当前状态：`启动自检运行中`（蓝点）/ `启动自检通过`（绿）/
+  `启动自检失败`（红，自动展开明细）；
+* 展开「分组明细」可看到每组的通过/失败/跳过数、耗时与失败原因；
+* 失败的横幅不会被忽略按钮隐藏，提醒你平台自身可能不可信；
+* 结果同时写入 `~/.metatest/precheck_last.json`，供 `/api/precheck` 与命令行读取。
+
+想先跑完再开界面（CI、演示前）：
+
+```bash
+metatest ui --precheck blocking
+MetaTest.exe --precheck blocking
+```
+
+`blocking` 模式下自检先跑完，控制台横幅与浏览器窗口才出现（默认 `background`
+会先打印横幅、自检在后台并行），所以终端上先看到 `[precheck] ...` 再看到
+`MetaTest 控制台已启动` 是正常的。
+
+只跑接口测试（改后端时更快的反馈，约 15 秒）：
+
+```bash
+metatest ui --precheck-groups api
+metatest ui --precheck-groups functional,api   # 约 1 分钟
+```
+
+全量三组在这台机器约 4 分钟，其中自动化组的引擎/编译基准占大头；因为默认后台跑，
+界面可以立刻开始用，横幅会在跑完后自动更新（每 4 秒轮询一次）。
+
+纯 exe 且机器上没有 pytest 时，自检降级为「17 个内置基准 + 对自身 `/api/meta`、
+`/api/browse`、`/api/selftest/cases` 探活」，横幅会标注 `内置基准 + 接口探活`。
 
 ## 界面导览
 

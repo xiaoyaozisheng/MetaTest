@@ -103,6 +103,15 @@ class TestStaticAndMeta:
         ids = {c["case_id"] for c in data["cases"]}
         assert {"py_must_fail", "py_skip", "c_mutant_kill"} <= ids
 
+    def test_precheck_status(self, base_url):
+        data = get_json(base_url, "/api/precheck")
+        assert isinstance(data["running"], bool)
+        assert "last" in data and "report_path" in data
+        last = data["last"]
+        if last:  # 跑过启动自检的机器上会有报告
+            assert last["status"] in ("passed", "failed", "skipped")
+            assert isinstance(last["groups"], list)
+
 
 # ---------------------------------------------------------------------------
 # 目录浏览与项目探测
