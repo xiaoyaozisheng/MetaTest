@@ -419,6 +419,33 @@ public class Sample {
         # 真正的比较仍然保留
         assert any(s.lineno == 16 and s.original == "<" for s in specs)
 
+    def test_method_type_parameter_not_relational_mutant(self):
+        """`public <T> T id(T v)` 的 <T> 不能被当成比较运算（会产生不可编译变异体）。"""
+        src = """\
+package demo;
+
+public class Box {
+    public <T> T id(T value) {
+        return value;
+    }
+
+    public <K, V extends Comparable<V>> K first(java.util.Map<K, V> map) {
+        return map.keySet().iterator().next();
+    }
+}
+"""
+        from metatest.mutators.java_mutator import JavaMutator
+
+        specs = JavaMutator().generate_for_file("Box.java", src, ["relational"])
+        assert specs == []
+
+    def test_comparison_in_parentheses_still_mutated(self):
+        src = "class A { boolean f(int a, int b) { return (a < b); } }"
+        from metatest.mutators.java_mutator import JavaMutator
+
+        specs = JavaMutator().generate_for_file("A.java", src, ["relational"])
+        assert [(s.original, s.mutated) for s in specs] == [("<", "<=")]
+
     def test_operator_filter(self):
         specs = self._specs(["boolean_negation"])
         assert specs

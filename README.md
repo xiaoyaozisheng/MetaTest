@@ -42,7 +42,7 @@ python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即
 
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
-`metatest precheck` 把仓库自带的 185 个用例按关注点分成三组跑完，并给出统一结论：
+`metatest precheck` 把仓库自带的 187 个用例按关注点分成三组跑完，并给出统一结论：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|

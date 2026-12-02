@@ -52,6 +52,12 @@ JAVA_RULE_OPERATORS = tuple(r["operator"] for r in BUILTIN_JAVA_RULES)
 _GENERIC_OK = set("_.$?,[]<> \t\r\n")
 _GENERIC_BREAK = set("();{}=&|!+-*/%\"'")
 
+# 方法/类级类型参数声明前可能出现的修饰词：`public <T> T of(...)`
+_TYPE_PARAM_PREFIX = {
+    "public", "private", "protected", "static", "final", "abstract",
+    "class", "interface", "enum", "record", "new", "default", "synchronized",
+}
+
 
 class JavaMutator(RuleMutator):
     """Java 内置规则变异器（可通过 mutation.rule_files 覆盖为自定义规则）。"""
@@ -83,7 +89,11 @@ def _mask_generics(text: str) -> str:
     n = len(text)
     i = 0
     while i < n:
-        if text[i] != "<" or i == 0 or not _is_ident_char(text[i - 1]):
+        if text[i] != "<":
+            i += 1
+            continue
+        # `List<...>` 这类紧跟标识符的泛型，或 `public <T> T of(...)` 这类类型参数声明
+        if i == 0 or not (_is_ident_char(text[i - 1]) or _is_type_param_prefix(text, i)):
             i += 1
             continue
         depth = 1
@@ -113,6 +123,22 @@ def _mask_generics(text: str) -> str:
 
 def _is_ident_char(ch: str) -> bool:
     return bool(ch) and (ch.isalnum() or ch in "_$")
+
+
+def _is_type_param_prefix(text: str, i: int) -> bool:
+    """`<` 前是修饰词（public/static/class…）时，判为类型参数声明而非比较运算。
+
+    只认关键字，不认 `(`/`,` 等符号——否则 `if (a < b)` 会被误当成泛型遮蔽掉。
+    """
+    j = i - 1
+    while j >= 0 and text[j] in " \t":
+        j -= 1
+    if j < 0:
+        return False
+    k = j
+    while k >= 0 and _is_ident_char(text[k]):
+        k -= 1
+    return text[k + 1:j + 1] in _TYPE_PARAM_PREFIX
 
 
 def _looks_like_type(text: str) -> bool:
