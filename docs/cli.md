@@ -9,9 +9,35 @@
 metatest init [dir] [--language python|c|java|command] [--force]
 ```
 
-在目标目录生成 `metatest.yaml`（`trust: true`）。省略 `--language` 时自动探测：
-pyproject/setup.py → python；CMakeLists/Makefile/*.c → c；pom.xml/build.gradle →
-java（同时推断 `build_tool` 与 Surefire/Gradle 报告目录）；否则 command。
+在目标目录生成 `metatest.yaml`（`trust: true`）。
+
+**语言探测**（省略 `--language` 时）按证据分决策，规则确定性、无 AI 参与：
+
+| 证据 | 分值 |
+|---|---|
+| `pyproject.toml` / `setup.py` | +40 |
+| 根目录存在任意 `*.py` | +20 |
+| 根目录存在 `src/` 或 `tests/` | +40 |
+| `pom.xml` / `build.gradle(.kts)` / wrapper | +50 / +40 / +20 |
+| `src/main/java`、`src/test/java` | +30 / +20 |
+| `CMakeLists.txt` / `Makefile` / 任意 `*.c` | +50 / +40 / +30 |
+
+判定规则：
+
+1. 最高分 **< 40** 视为「没有证据」，不做猜测（退出码 2，不写盘）——
+   根目录散落几个历史验证脚本（`round5_test.py`、`regression_report.py` 之类）只有 20 分，
+   不足以认定整个仓库是 Python 项目；
+2. 最高分 **≥ 60** 直接采纳；
+3. 40–59 分时要求领先第二名 **≥ 20 分**，否则判为歧义（同样不写盘）；
+4. 根目录拿不出结论时会 **下探一层子目录**，列出 `backend/`、`frontend/` 这类子工程的
+   语言与建议命令，提示你「去子工程目录执行 init」，而不是在仓库根目录编一份错配置。
+
+**写盘前校验**：生成的 `source_roots` / `test_roots` 必须指向真实存在的目录。
+`source_roots` 为空或指向不存在的路径 → 拒绝写盘（退出码 2）并说明怎么改；
+`test_roots` 缺失只告警（基线会以「0 用例」失败，原因明确）。
+`--force` 可跳过该校验强行写入（覆盖已有配置用的也是它）。
+
+命中 java 时同时推断 `build_tool`、`source_roots` 与 Surefire/Gradle 报告目录（`junit_path`）。
 
 ## metatest python
 
@@ -30,7 +56,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（118）→ **自动化测试**（44）→ **接口测试**（25），合计 187 个用例。
+**功能测试**（127）→ **自动化测试**（44）→ **接口测试**（25），合计 196 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|

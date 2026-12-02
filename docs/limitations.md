@@ -16,6 +16,9 @@
   目录启发式），不使用 LLM/MCP；"AI 自主探索 + 等价变异 LLM 判定"属于 PRD P2 路线，
   当前外置方案见 docs/mcp-ai-loop.md。等价变异判定仅为启发式（dunder 方法提示）
   + 人工标记（equivalents.yaml），不要预期平台自动识别全部等价变异。
+  语言探测同理：靠证据分阈值（<40 分不猜）+ 领先分（≥20 分）+ 一层子工程下探，
+  识别不了「根目录既有 pom.xml 又有 package.json」这类真正的多语言仓库——这种仓库
+  请分别在子工程目录 `metatest init`。
 * **C 变异引擎分级**：tree-sitter（AST 级，推荐）与词法级回退在报告中分引擎统计
   （`engine` 字段 / `engine_scores`）；`c_parser: auto` 在缺依赖时回退并显著告警，
   要求严格保证时在配置显式写 `c_parser: tree_sitter`（缺依赖退出码 2）。

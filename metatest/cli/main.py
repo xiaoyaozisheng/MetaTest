@@ -5,12 +5,18 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import shutil
 import sys
 from pathlib import Path
 
 from metatest import __version__
-from metatest.adapters import ADAPTER_REGISTRY, create_adapter, detect_language
+from metatest.adapters import (
+    ADAPTER_REGISTRY,
+    DETECT_SCORE_MIN,
+    create_adapter,
+    detect_language_detail,
+)
 from metatest.config import (
     CONFIG_FILE_NAME,
     OPERATORS,
@@ -415,9 +421,11 @@ def _infer_python_layout(target: Path) -> dict:
                 continue
             if list(d.glob("__init__.py")) or list(d.glob("*.py")):
                 source_roots.append(d.name)
+    # 推断不出就返回空列表（由 cmd_init 校验并拒绝写盘），不再回落到 "src"：
+    # 否则会生成一份指向不存在目录的配置，run 时才在沙箱里失败。
     return {
-        "test_roots": test_roots or ["tests"],
-        "source_roots": source_roots or ["src"],
+        "test_roots": test_roots,
+        "source_roots": source_roots,
         "test_cmd": "python -m pytest -q",
         "inferred": bool(test_roots or source_roots),
     }
@@ -436,9 +444,10 @@ def _infer_c_layout(target: Path) -> dict:
             c_dirs.append(d.name)
     if (target / "src").is_dir():
         c_dirs = ["src"]
+    # 同 python：推断为空时保留空列表，交给 cmd_init 校验，不伪造 "src"
     return {
-        "test_roots": test_dirs or ["tests"],
-        "source_roots": c_dirs or ["src"],
+        "test_roots": test_dirs,
+        "source_roots": c_dirs,
         "inferred": bool(c_dirs or test_dirs),
     }
 
@@ -492,42 +501,147 @@ def _infer_java_layout(target: Path) -> dict:
     }
 
 
+_ROOTS_LINE = re.compile(r"^\s*(source_roots|test_roots):\s*\[([^\]]*)\]", re.M)
+
+
+def _declared_roots(text: str) -> dict:
+    """从生成的 yaml 文本里取出 source_roots / test_roots（避免为一处校验引入 yaml 依赖）。"""
+    found = {"source_roots": [], "test_roots": []}
+    for match in _ROOTS_LINE.finditer(text):
+        found[match.group(1)] = [v for v in re.findall(r'"([^"]*)"', match.group(2)) if v]
+    return found
+
+
+def _validate_config_roots(text: str, target: Path, language: str) -> dict:
+    """校验生成的配置是否指向真实存在的目录。
+
+    返回 {"empty_source": bool, "missing_source": [...], "missing_test": [...]}。
+    源码目录缺失/为空是致命问题（没有东西可变异），测试目录缺失只告警
+    （基线会以「0 用例」失败，原因很清楚）。command 适配器零变异体，
+    source_roots 本就为空，不参与该校验。
+    """
+    declared = _declared_roots(text)
+    result = {"empty_source": False,
+              "missing_source": [], "missing_test": []}
+    if language == "command":
+        return result
+    source_roots = declared["source_roots"]
+    if not source_roots:
+        result["empty_source"] = True
+    for root in source_roots:
+        if not (target / root).is_dir():
+            result["missing_source"].append(root)
+    for root in declared["test_roots"]:
+        if not (target / root).is_dir():
+            result["missing_test"].append(root)
+    return result
+
+
+def _report_unconclusive(detection, target: Path, out: Output) -> None:
+    """探测拿不出结论时，把证据摆出来并给出可执行建议（不写盘）。"""
+    out.important(
+        f"[init] 无法确定项目语言：{target} 的探测证据不足"
+        f"（最高 {detection.score} 分，低于阈值 {DETECT_SCORE_MIN}）。")
+    out.important(f"  候选分值：{detection.evidence_text()}")
+    out.important("  评分说明：根目录零散的 *.py 每个项目只算 20 分，不足以认定整个仓库是 "
+                  "Python 项目；pom.xml/build.gradle/src/main/java 等构建标记才是强证据。")
+    if detection.subprojects:
+        out.important("  发现子工程（这个根目录更像 monorepo，请在子工程目录单独 init）：")
+        for name, language, score in detection.subprojects:
+            out.important(f"    - {name}/ → {language}（{score} 分）"
+                          f"    metatest init {name} --language {language}")
+    if detection.unsupported:
+        techs = "、".join(f"{name}/（{tech}）" for name, tech in detection.unsupported)
+        out.important(f"  暂不支持变异的子工程：{techs}——MetaTest 目前只有 "
+                      "python/c/java/command 适配器")
+    out.important("  未写入 metatest.yaml。确认语言后重跑：metatest init <dir> --language java")
+
+
 def cmd_init(args, out: Output) -> int:
     from metatest.cli.init_templates import template_for
 
     target = Path(args.dir or ".")
+    if not target.is_dir():
+        out.important(f"目标目录不存在: {target}")
+        return EXIT_PLATFORM
     cfg_path = target / CONFIG_FILE_NAME
     if cfg_path.exists() and not args.force:
         out.important(f"已存在 {cfg_path}（--force 覆盖）")
         return EXIT_PLATFORM
-    language = args.language or detect_language(target)
+
+    if args.language:
+        language = args.language
+        out(f"[init] 使用显式指定语言: {language}")
+    else:
+        detection = detect_language_detail(target)
+        language = detection.language
+        if not detection.conclusive:
+            _report_unconclusive(detection, target, out)
+            return EXIT_PLATFORM
+        level = "高" if detection.confidence == "high" else "中"
+        out(f"[init] 探测语言: {language}（{detection.score} 分，{level}置信；"
+            f"候选 {detection.evidence_text()}）")
+
     text = template_for(language, target.resolve().name)
+    notes = []
     if language == "python":
         inferred = _infer_python_layout(target)
         if inferred["inferred"]:
             text = _apply_inference(text, inferred)
             out(f"[init] 推断布局: source_roots={inferred['source_roots']} "
                 f"test_roots={inferred['test_roots']}（确定性规则，可手动修正）")
+        else:
+            notes.append("未识别出 Python 源码/测试目录，模板默认值保持原样，需人工确认")
     elif language == "c":
         inferred = _infer_c_layout(target)
         if inferred["inferred"]:
             text = _apply_inference(text, inferred)
             out(f"[init] 推断布局: source_roots={inferred['source_roots']} "
                 f"test_roots={inferred['test_roots']}（构建命令仍需按工具链确认）")
+        else:
+            notes.append("未识别出 C 源码/测试目录，模板默认值保持原样，需人工确认")
     elif language == "java":
-        import re
-
         inferred = _infer_java_layout(target)
-        text = _apply_inference(text, inferred, test_cmd_default="mvn -q test")
-        text = re.sub(r"build_tool: \w+", f"build_tool: {inferred['build_tool']}", text)
-        text = re.sub(r'junit_path: "[^"]*"',
-                      lambda _m: f'junit_path: "{inferred["junit_path"]}"', text)
         if inferred["inferred"]:
+            text = _apply_inference(text, inferred, test_cmd_default="mvn -q test")
+            text = re.sub(r"build_tool: \w+", f"build_tool: {inferred['build_tool']}", text)
+            text = re.sub(r'junit_path: "[^"]*"',
+                          lambda _m: f'junit_path: "{inferred["junit_path"]}"', text)
             out(f"[init] 推断布局: build_tool={inferred['build_tool']} "
                 f"source_roots={inferred['source_roots']} test_roots={inferred['test_roots']}")
         else:
-            out("[init] 未发现 pom.xml/build.gradle，按 Maven 默认模板生成；"
-                "请确认 build_tool 与目录结构")
+            notes.append("未发现 pom.xml/build.gradle，按 Maven 默认模板生成，需人工确认 "
+                         "build_tool 与目录结构")
+
+    # 写盘前校验：配置指向不存在的目录等于埋一个「run 时才炸」的坑
+    problems = _validate_config_roots(text, target, language)
+    fatal = []
+    if problems["empty_source"]:
+        fatal.append("source_roots 为空（推断不出源码目录）")
+    if problems["missing_source"]:
+        fatal.append("source_roots 指向不存在的目录: "
+                     + ", ".join(problems["missing_source"]))
+    if fatal:
+        for line in fatal:
+            out.important(f"[init] 配置校验失败：{line}")
+        for note in notes:
+            out.important(f"[init] {note}")
+        notes = []  # 已解释过的提示不再重复
+        out.important(f"  目标目录: {target.resolve()}")
+        if args.force:
+            out.important("[init] --force：忽略校验，按当前模板写入（路径需你自行修正）")
+        else:
+            out.important("  未写入 metatest.yaml。可以：")
+            out.important("    1. 在真正的项目根目录执行（多模块仓库请在子工程目录 init）")
+            out.important("    2. 用 --language 明确语言，再手动校正 source_roots")
+            out.important("    3. 确认仍要按模板生成：加 --force（后果自负）")
+            return EXIT_PLATFORM
+    elif problems["missing_test"]:
+        out.important(f"[init] 警告：test_roots 指向不存在的目录: "
+                      f"{', '.join(problems['missing_test'])}——基线会收集不到用例")
+    for note in notes:
+        out(f"[init] {note}")
+
     cfg_path.write_text(text, encoding="utf-8")
     from metatest.config import grant_trust
 

@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -1131,6 +1132,117 @@ class TestCLIExitCodes:
         proc = self._run_cli(["run", "--no-quality"], tmp_path)
         assert proc.returncode in (0, 1, 2)  # 2 仅当 pytest 缺失等环境问题；不应是拒绝执行的信息
         assert "安全保护" not in proc.stdout
+
+
+class TestInitLanguageDetection:
+    """init 语言探测的三条硬规则（回归背景：根目录散落 round*_test.py 的
+    Java + Vue 仓库曾被整体误判成 Python 项目，生成指向不存在 src/ 的配置）。
+
+    1. 证据分低于阈值不猜；2. 分数接近时不武断；3. 根目录无结论则下探子工程，
+    并且在写盘前校验 source_roots / test_roots 真实存在。
+    """
+
+    @staticmethod
+    def _detail(root):
+        from metatest.adapters import detect_language_detail
+
+        return detect_language_detail(root)
+
+    @staticmethod
+    def _run_cli(args, cwd):
+        # 把用户级信任存储隔离到 tmp，避免污染 ~/.metatest/trusted.json
+        home = Path(cwd) / "_home"
+        home.mkdir(exist_ok=True)
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+        return subprocess.run(
+            [sys.executable, "-m", "metatest", *args], cwd=str(cwd), env=env,
+            capture_output=True, text=True, timeout=600, encoding="utf-8",
+            errors="replace",
+        )
+
+    @staticmethod
+    def _monorepo(root):
+        """构造 Java(backend) + Vue(frontend) + 根目录遗留脚本的仓库。"""
+        java_src = root / "backend" / "src" / "main" / "java" / "com" / "x"
+        java_src.mkdir(parents=True)
+        (root / "backend" / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+        (java_src / "A.java").write_text("class A {}\n", encoding="utf-8")
+        (root / "frontend").mkdir()
+        (root / "frontend" / "package.json").write_text('{"name": "fe"}\n', encoding="utf-8")
+        for name in ("round5_test.py", "regression_test.py", "p1_verify.py"):
+            (root / name).write_text("print('verify')\n", encoding="utf-8")
+
+    def test_stray_root_py_scripts_are_not_evidence(self, tmp_path):
+        from metatest.adapters import detect_language
+
+        for name in ("round5_test.py", "regression_test.py", "p1_verify.py"):
+            (tmp_path / name).write_text("print('verify')\n", encoding="utf-8")
+        detail = self._detail(tmp_path)
+        assert detail.score == 20          # 只有「根目录存在 *.py」这一条弱证据
+        assert detail.confidence == "none"
+        assert not detail.conclusive
+        assert detect_language(tmp_path) == "command"  # 不猜 Python
+
+    def test_monorepo_subprojects_are_scanned(self, tmp_path):
+        self._monorepo(tmp_path)
+        detail = self._detail(tmp_path)
+        assert not detail.conclusive
+        assert ("backend", "java", 80) in detail.subprojects  # pom.xml 50 + src/main/java 30
+        assert ("frontend", "JS/TS") in detail.unsupported
+
+    def test_close_scores_are_ambiguous(self, tmp_path):
+        # python 40（有 src/）vs c 40（有 Makefile）：分差为 0，不应武断选一个
+        (tmp_path / "src").mkdir()
+        (tmp_path / "Makefile").write_text("all:\n", encoding="utf-8")
+        detail = self._detail(tmp_path)
+        assert detail.score == 40
+        assert detail.confidence == "low"
+        assert not detail.conclusive
+
+    def test_strong_evidence_needs_no_second_place(self, tmp_path):
+        (tmp_path / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+        (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+        detail = self._detail(tmp_path)
+        assert detail.language == "java"
+        assert detail.confidence == "high"
+
+    def test_init_refuses_monorepo_root(self, tmp_path):
+        self._monorepo(tmp_path)
+        proc = self._run_cli(["init", str(tmp_path)], tmp_path)
+        assert proc.returncode == 2, proc.stdout[-2000:]
+        assert not (tmp_path / "metatest.yaml").exists()
+        assert "backend/" in proc.stdout
+        assert "--language java" in proc.stdout
+        assert "frontend/" in proc.stdout  # 提示 JS/TS 暂无适配器
+
+    def test_init_refuses_missing_source_roots(self, tmp_path):
+        (tmp_path / "stray.py").write_text("x = 1\n", encoding="utf-8")
+        proc = self._run_cli(["init", str(tmp_path), "--language", "python"], tmp_path)
+        assert proc.returncode == 2, proc.stdout[-2000:]
+        assert not (tmp_path / "metatest.yaml").exists()
+        assert "source_roots" in proc.stdout
+
+    def test_init_force_writes_despite_validation(self, tmp_path):
+        proc = self._run_cli(
+            ["init", str(tmp_path), "--language", "python", "--force"], tmp_path)
+        assert proc.returncode == 0, proc.stdout[-2000:]
+        assert "忽略校验" in proc.stdout
+        assert (tmp_path / "metatest.yaml").exists()
+
+    def test_init_command_language_allows_empty_roots(self, tmp_path):
+        # command 适配器零变异体，source_roots 为空是合法的，不能被校验拦下
+        proc = self._run_cli(["init", str(tmp_path), "--language", "command"], tmp_path)
+        assert proc.returncode == 0, proc.stdout[-2000:]
+        assert (tmp_path / "metatest.yaml").exists()
+
+    def test_init_on_subproject_uses_validated_layout(self, tmp_path):
+        self._monorepo(tmp_path)
+        backend = tmp_path / "backend"
+        proc = self._run_cli(["init", str(backend), "--language", "java"], backend)
+        assert proc.returncode == 0, proc.stdout[-2000:]
+        yaml_text = (backend / "metatest.yaml").read_text(encoding="utf-8")
+        assert "language: java" in yaml_text
+        assert 'source_roots: ["src/main/java"]' in yaml_text
 
 
 class TestBaselineDiagnostics:
