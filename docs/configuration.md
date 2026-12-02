@@ -96,7 +96,7 @@ project:
 |------|------|------|
 | `cache.enabled` | `true` | 结果缓存（键含代码内容哈希，改动自动失效） |
 | `cache.dir` | `.metatest` | 缓存与等价标记文件目录 |
-| `sandbox.copy_exclude` | `[]` | 沙箱复制时额外排除的目录/文件 |
+| `sandbox.copy_exclude` | `[]` | 沙箱复制时额外排除的文件名或通配符（按文件名匹配，如 `"*.mv.db"`，不是路径）。内置已排除 `.git`、`build`、`target`、`node_modules` 以及被后端进程独占的 H2/SQLite 数据文件；个别文件仍复制失败时只跳过并告警，不中断评估 |
 | `report.formats` | `[html, json, junit_xml]` | 报告格式 |
 | `report.output_dir` | `.metatest/report` | 报告输出目录 |
 

@@ -212,6 +212,12 @@ class MutationEngine:
     def _run_baseline(self) -> TestRunResult:
         self.progress(f"[baseline] 运行基线测试: {self.config.test_cmd}")
         with Sandbox.create(self.project_root, self.config.sandbox.copy_exclude) as sb:
+            if sb.skipped:
+                preview = "、".join(sb.skipped[:3]) + ("…" if len(sb.skipped) > 3 else "")
+                self.progress(
+                    f"[sandbox] 跳过 {len(sb.skipped)} 个被占用/无权限的文件（如 {preview}），"
+                    "如需排除更多可在 sandbox.copy_exclude 配置"
+                )
             run = self.adapter.run_tests(sb.path, self.config.timeout_sec)
         self.progress(
             f"[baseline] {run.outcome.value}（tests={run.tests} failures={run.failures} "
