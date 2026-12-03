@@ -26,6 +26,11 @@ from metatest.models import (
 )
 from metatest.mutators.base import MutantSpec, apply_spec, read_source
 
+#: 每 N 个变异体判定完成就落盘一次缓存——长跑评估被杀（进程/断电/会话中断）
+#: 时最多丢最近 N 个判定，而不是全部重来（2026-12 XaioyaoZisheng 287 体评估
+#: 在 233/287 处被杀，因缓存只在 run 末尾保存而全部作废，实测教训）
+CACHE_SAVE_EVERY = 10
+
 STATUS_ICONS = {
     MutantStatus.KILLED: "killed",
     MutantStatus.SURVIVED: "survived",
@@ -171,6 +176,7 @@ class MutationEngine:
         # 5. 并行执行
         total = len(pending)
         done = 0
+        since_save = 0  # 增量落盘计数：长跑被杀时最多丢最近 CACHE_SAVE_EVERY 个判定
         parallelism = max(1, self.config.parallelism)
         if total:
             self.progress(
@@ -195,12 +201,17 @@ class MutationEngine:
                             mutant.failed_tests = list(run.failing_tests)
                         cache.put(key, mutant)
                         done += 1
+                        since_save += 1
+                        if since_save >= CACHE_SAVE_EVERY:
+                            cache.save()
+                            since_save = 0
                         self.progress(
                             f"[{done}/{total}] {status.value:9s} {mutant.location} "
                             f"{mutant.operator} ({mutant.duration_sec:.1f}s)"
                         )
                 except KeyboardInterrupt:
                     pool.shutdown(wait=True, cancel_futures=True)
+                    cache.save()
                     raise
         cache.save()
 

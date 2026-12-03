@@ -166,3 +166,83 @@ class TestCacheKeyTestsFingerprint:
         fp_missing_a = _tests_fingerprint(tmp_path, ["nope"])
         fp_missing_b = _tests_fingerprint(tmp_path, ["nope"])
         assert fp_missing_a == fp_missing_b and fp_missing_a != fp1
+
+
+class TestCacheIncrementalSave:
+    """回归：缓存必须增量落盘，不能只在 run 结束时保存一次。
+
+    2026-12 实测踩坑：XaioyaoZisheng 287 变异体评估跑到 233/287 时进程被杀，
+    因 cache.save() 只在 run 末尾调用，233 个判定全部丢失、评估从头重来。
+    """
+
+    def _build_project(self, tmp_path):
+        (tmp_path / "src").mkdir()
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "src" / "norm.py").write_text(
+            "def normalize(raw):\n"
+            "    items = tuple(raw)\n"
+            "    items = list(items)\n"
+            "    return items\n",
+            encoding="utf-8")
+        (tmp_path / "conftest.py").write_text(
+            "import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).parent / 'src'))",
+            encoding="utf-8")
+        (tmp_path / "tests" / "test_norm.py").write_text(
+            "from norm import normalize\n\n\n"
+            "def test_normalize():\n"
+            "    r = normalize((1, 2))\n"
+            "    assert r == [1, 2] and isinstance(r, list)\n",
+            encoding="utf-8")
+        (tmp_path / "metatest.yaml").write_text(
+            "project: {name: inc, language: python, test_cmd: 'python -m pytest -q',"
+            " source_roots: ['src'], test_roots: ['tests'], parallelism: 1, timeout_sec: 30,"
+            " flaky: {enabled: false}}\nreport: {formats: []}\n", encoding="utf-8")
+
+    def test_cache_file_appears_during_run(self, tmp_path, monkeypatch):
+        import threading
+        import time as _time
+
+        from metatest.adapters import create_adapter
+        from metatest.config import load_config
+        from metatest.core import engine as engine_mod
+        from metatest.core.engine import MutationEngine
+        from metatest.mutators.python_mutator import PythonMutator
+        from metatest.mutators.base import read_source
+
+        self._build_project(tmp_path)
+        cfg = load_config(tmp_path / "metatest.yaml", project_root=tmp_path)
+        adapter = create_adapter(cfg, tmp_path)
+        adapter.prepare()
+        src = read_source(tmp_path / "src" / "norm.py")
+        specs = PythonMutator().generate_for_file("src/norm.py", src, ["statement_deletion", "arithmetic"])
+        assert len(specs) >= 2
+
+        monkeypatch.setattr(engine_mod, "CACHE_SAVE_EVERY", 1)
+        orig = MutationEngine._execute_mutant
+
+        def slow(self, m, text, timeout, tids):
+            _time.sleep(0.25)
+            return orig(self, m, text, timeout, tids)
+
+        monkeypatch.setattr(MutationEngine, "_execute_mutant", slow)
+
+        eng = MutationEngine(cfg, tmp_path, adapter, progress=lambda msg: None)
+        mutants = [s.to_mutant() for s in specs]
+        box = {}
+
+        def work():
+            box["result"] = eng.run(mutants)
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        cache_path = tmp_path / ".metatest" / "cache.json"
+        seen_mid_run = False
+        deadline = _time.time() + 30
+        while t.is_alive() and _time.time() < deadline:
+            if cache_path.exists():
+                seen_mid_run = True
+                break
+            _time.sleep(0.05)
+        t.join(timeout=60)
+        assert seen_mid_run, "run 结束前缓存文件从未落盘"
+        assert "result" in box
