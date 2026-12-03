@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -136,6 +137,7 @@ class MutationEngine:
         )
         pending = []
         zero_covered = 0
+        tests_fp = _tests_fingerprint(self.project_root, self.config.test_roots)
         for m in mutants:
             if m.status == MutantStatus.EQUIVALENT:
                 continue
@@ -153,7 +155,7 @@ class MutationEngine:
                     m.message = "零覆盖：无任何测试执行该行（test_selection 快判）"
                     zero_covered += 1
                     continue
-            key = ResultCache.key(self.config, m, _hash_text(patched))
+            key = ResultCache.key(self.config, m, _hash_text(patched), tests_fp)
             entry = cache.get(key)
             if entry:
                 m.status = MutantStatus(entry["status"])
@@ -402,3 +404,31 @@ def _hash_text(text: str) -> str:
     import hashlib
 
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+
+
+def _tests_fingerprint(project_root, test_roots) -> str:
+    """测试集指纹：test_roots 下全部文件的 (相对路径, size, mtime_ns) 摘要。
+
+    缓存键必须包含它：只改测试不改源码时，旧实现会复用陈旧判定（实测踩坑）。
+    只 stat 不读内容 —— mtime 变化宁可让缓存多失效一次，也不能错复用。
+    """
+    h = hashlib.sha256()
+    root = Path(project_root)
+    found = 0
+    for tr in test_roots or []:
+        base = root / tr
+        if not base.is_dir():
+            h.update(f"missing:{tr}\n".encode("utf-8", errors="replace"))
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file() or "__pycache__" in p.parts:
+                continue
+            st = p.stat()
+            h.update(
+                f"{p.relative_to(root)}|{st.st_size}|{st.st_mtime_ns}\n"
+                .encode("utf-8", errors="replace")
+            )
+            found += 1
+    if not found:
+        h.update(b"empty")
+    return h.hexdigest()

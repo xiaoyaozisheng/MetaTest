@@ -1,0 +1,37 @@
+# MetaTest 演示配置（JS 前端 / vitest + 规则化变异）
+#
+# 接入方式：command 适配器（任意语言）+ mutation.rule_files（JS 符号交换规则）。
+# vitest 以 JUnit XML 输出结果，MetaTest 解析用例数与失败数来判定变异体生死。
+# 注意：沙箱复制会排除 node_modules，vitest 需全局可用（npm i -g vitest）
+# 或改用不依赖本地依赖的测试执行方式。
+project:
+  name: java_demo_frontend
+  language: command
+  build_cmd: ""
+  test_cmd: "vitest run --reporter=junit --outputFile=junit.xml"
+  test_result_format: junit_xml
+  junit_path: "junit.xml"
+  source_roots: ["src"]
+  test_roots: ["tests"]
+  parallelism: 2
+  timeout_sec: 120
+
+mutation:
+  operators: all
+  rule_files: ["rules/js-rules.yaml"]
+  incremental: false
+  fail_fast: false
+  # 只变异 src/（业务代码）；tests/ 是测试，绝不能进变异范围
+  include_globs: ["src/**"]
+
+quality_gate:
+  enabled: true
+  min_mutation_score: null
+
+flaky:
+  enabled: false
+  runs: 3
+
+report:
+  formats: [html, json, junit_xml]
+  output_dir: .metatest/report

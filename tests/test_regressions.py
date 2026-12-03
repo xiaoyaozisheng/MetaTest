@@ -105,7 +105,7 @@ class TestCacheAtomicWrite:
         for t in threads:
             t.join()
         data = json.loads(path.read_text(encoding="utf-8"))
-        assert data.get("version") == 1
+        assert data.get("version") == 2  # v2：缓存键含测试集指纹
         assert len(data.get("entries", {})) > 0
 
     def test_load_survives_corrupt_file(self, tmp_path):
@@ -115,3 +115,54 @@ class TestCacheAtomicWrite:
         p.write_text("{corrupted!!", encoding="utf-8")
         cache = ResultCache(p, enabled=True)  # 不应抛异常
         assert cache.size() == 0
+
+
+class TestCacheKeyTestsFingerprint:
+    """回归：缓存键必须含测试集指纹——只改测试不改源码时不得复用旧判定。
+
+    2026-12 实测踩坑：java_demo 只补测试后重跑，分数与存活明细纹丝不动，
+    根因即旧键不含测试指纹，"survived" 判定被原样复用。
+    """
+
+    def _mutant(self):
+        from metatest.models import Mutant
+
+        m = Mutant(path="src/x.py", start_offset=0, end_offset=1, lineno=1,
+                   operator="probe", original="a", mutated="b")
+        m.stable_id()
+        return m
+
+    def _cfg_like(self):
+        return type("C", (), {"name": "t", "language": "python", "test_cmd": "t",
+                              "test_result_format": "exit_code", "timeout_sec": 10})()
+
+    def test_key_changes_with_tests_fingerprint(self):
+        from metatest.core.cache import ResultCache
+
+        cfg, m = self._cfg_like(), self._mutant()
+        k1 = ResultCache.key(cfg, m, "h", "fp1")
+        k2 = ResultCache.key(cfg, m, "h", "fp2")
+        assert k1 != k2
+        assert k1 == ResultCache.key(cfg, m, "h", "fp1")  # 同指纹同键
+
+    def test_key_without_fingerprint_still_works(self):
+        # 兼容旧调用方：不传指纹也能生成键（但引擎始终传入）
+        from metatest.core.cache import ResultCache
+
+        assert ResultCache.key(self._cfg_like(), self._mutant(), "h")
+
+    def test_tests_fingerprint_reflects_test_changes(self, tmp_path):
+        from metatest.core.engine import _tests_fingerprint
+
+        tests = tmp_path / "tests"
+        tests.mkdir()
+        f = tests / "test_a.py"
+        f.write_text("def test_a(): pass\n", encoding="utf-8")
+        fp1 = _tests_fingerprint(tmp_path, ["tests"])
+        # 内容变化 → 指纹变化
+        f.write_text("def test_a(): return 1\n", encoding="utf-8")
+        assert _tests_fingerprint(tmp_path, ["tests"]) != fp1
+        # 目录缺失 → 稳定的 missing 指纹
+        fp_missing_a = _tests_fingerprint(tmp_path, ["nope"])
+        fp_missing_b = _tests_fingerprint(tmp_path, ["nope"])
+        assert fp_missing_a == fp_missing_b and fp_missing_a != fp1

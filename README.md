@@ -42,11 +42,11 @@ python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即
 
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
-`metatest precheck` 把仓库自带的 196 个用例按关注点分成三组跑完，并给出统一结论：
+`metatest precheck` 把仓库自带的 205 个用例按关注点分成三组跑完，并给出统一结论：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、自检自身 | 127 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、自检自身 | 136 |
 | `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 44 |
 | `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 25 |
 
@@ -144,9 +144,36 @@ metatest allow / deny                    # 登记或撤销对某配置的信任�
 - **python**：AST 变异 + pytest/unittest（JUnit XML 统一结果输入）
 - **c**：tree-sitter 变异引擎（无依赖时词法级回退），支持 gcc / Make / CMake+CTest
 - **java**：Maven/Gradle 生产基线 —— 多模块 Surefire/Gradle JUnit XML 递归聚合、按测试筛选（`-Dtest`/`--tests`，未命中自动回退全量）、编译失败与测试失败分流（编译不过记 ERROR 不计分）、旧报告执行前清空；变异为内置 4 类规则（关系/算术/布尔/条件常量），泛型参数自动遮蔽。示例见 `examples/java_demo`
-- **command**：任意项目命令级接入 —— 提供 build/test 命令与结果格式即可获得 flaky 检测、结果校验与报告；配置 `mutation.rule_files` 后还能做**规则化变异**（universalmutator 思路，任意语言）
+- **command**：任意项目命令级接入 —— 提供 build/test 命令与结果格式即可获得 flaky 检测、结果校验与报告；配置 `mutation.rule_files` 后还能做**规则化变异**（universalmutator 思路，任意语言）。JS/vitest 示例见 `examples/java_demo/frontend`
 - **策略注册表**：按语言自动选择变异策略（C: llvm_ir 插件插槽 → tree_sitter → fallback；Java: java_rule），CLI `--strategy` 可显式指定，报告含选择链与分引擎得分（`engine_scores`）
 - **第三方**：通过插件模板新增变异算子或适配器（见 [docs/adapters.md](docs/adapters.md)）
+
+### 测试有效性统一口径
+
+"测试有多有效"在本仓库统一用**变异得分**回答；E2E 只作回归防线与基线门槛，
+**不参与**得分。两个演示项目共用同一套业务语义（分层折扣 + 阶梯运费），
+算子口径对齐，分数可直接对比：
+
+| 层 | demo | 测试形态 | 变异引擎 |
+|----|------|---------|---------|
+| Java 后端 | `examples/java_demo` | JUnit（`mvn test`） | 内置 java 规则（controller/service 两层） |
+| JS 前端 | `examples/java_demo/frontend` | vitest（JUnit XML 输出） | command 适配器 + `rules/js-rules.yaml`（与 Java 规则同源） |
+
+聚合与门槛：
+
+```bash
+python scripts/unified_report.py                    # 缺省聚合两个演示项目
+python scripts/unified_report.py <项目目录> --json out.json
+python scripts/unified_report.py --fail-under 80    # CI 门槛：低于 80% 退出码 1
+```
+
+口径规则：
+
+1. 变异得分 = killed / (killed + survived + timeout)；等价变异与 error 不进分母
+2. 断言用**字面量**，不要引用被测常量——否则常量被变异（如免运费门槛 200→201）时
+   输入与期望一起漂移，变异体存活（frontend 实测踩过的坑）
+3. 缓存键含测试集指纹（cache v2）：只改测试不改源码也会全量重跑，不会复用旧判定
+4. 跨技术栈对比的前提是算子对齐：前端规则文件的符号交换与内置 Java 规则同源
 
 ### 测试质量分析（FR-07）
 

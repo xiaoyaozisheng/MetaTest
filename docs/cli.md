@@ -56,7 +56,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（127）→ **自动化测试**（44）→ **接口测试**（25），合计 196 个用例。
+**功能测试**（136）→ **自动化测试**（44）→ **接口测试**（25），合计 205 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|
@@ -108,7 +108,7 @@ metatest run [--config metatest.yaml] [选项]
 | `--exclude-operators op1,op2` | 算子黑名单 |
 | `--parallel N` | 并行度（覆盖配置） |
 | `--timeout SEC` | 单命令超时（覆盖配置） |
-| `--no-cache` | 忽略并禁用结果缓存 |
+| `--no-cache` | 忽略并禁用结果缓存（缓存键含变异体身份 + 源码哈希 + **测试集指纹**，cache v2：只改测试也会全量重跑） |
 | `--test-selection` | 测试关联筛选：coverage 动态上下文建立"行 → 测试"映射，每个变异体只运行覆盖它的测试；零覆盖直接判 survived（Python/pytest） |
 | `--flaky` | 强制运行 flaky 检测 |
 | `--no-quality` | 跳过质量分析（弱断言/重复/flaky），只做变异测试 |

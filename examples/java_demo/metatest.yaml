@@ -17,6 +17,10 @@ mutation:
   operators: all
   incremental: false
   fail_fast: false
+  # 真实分数口径：controller + service 两层（Calc 属入门示例，不计入口径）
+  include_globs:
+    - "src/main/java/demo/controller/**"
+    - "src/main/java/demo/service/**"
 
 quality_gate:
   enabled: true

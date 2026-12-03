@@ -1,0 +1,14 @@
+{
+  "name": "java-demo-frontend",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "MetaTest 前端演示：vitest 单测 + 规则化变异（与后端 OrderService 同语义）",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.9"
+  }
+}

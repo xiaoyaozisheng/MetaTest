@@ -1,0 +1,36 @@
+# JS/TS 规则化变异（universalmutator 思路）：
+# 只做"独立符号/字面量"替换；注释与字符串/模板字面量已被掩码。
+# 本文件面向 examples/java_demo/frontend（与后端 OrderService 同语义），
+# 算子命名与内置 Java 规则对齐，保证跨技术栈分数可比。
+rules:
+  # 关系与相等：边界用例应全部杀死
+  - operator: relational
+    swaps:
+      - ["===", "!=="]
+      - ["!==", "==="]
+      - ["==", "!="]
+      - ["!=", "=="]
+      - [">=", ">"]
+      - [">", ">="]
+      - ["<=", "<"]
+      - ["<", "<="]
+  # 算术：乘除互换、加减互换
+  - operator: arithmetic
+    swaps:
+      - ["+", "-"]
+      - ["-", "+"]
+      - ["*", "/"]
+      - ["/", "*"]
+  # 逻辑与常量
+  - operator: logical
+    swaps:
+      - ["&&", "||"]
+      - ["||", "&&"]
+  - operator: constant
+    swaps:
+      - ["true", "false"]
+      - ["false", "true"]
+  # 数值边界扰动：每个独立数字字面量 N → N+1（阈值类缺陷的克星）
+  - operator: boundary_value
+    kind: number
+    delta: 1

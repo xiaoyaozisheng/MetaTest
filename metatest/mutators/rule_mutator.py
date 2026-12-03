@@ -3,19 +3,23 @@
 让任意语言项目（command 适配器接入）也能做语法层变异：用户以 YAML 规则文件
 声明"独立符号交换对"，变异器在掩码（注释/字符串）后的源码上定位独立符号并交换。
 
-规则文件格式（mutation.rule_files 指向）：
+规则文件格式（mutation.rule_files 指向），每条规则二选一：
 
     rules:
-      - operator: relational        # 变异算子名（进报告）
+      - operator: relational        # 符号/字面量交换（默认形态）
         swaps:
           - ["==", "!="]
-          - [">=", ">"]
+          - ["404", "405"]         # 数值字面量按"整个字面量"匹配（1404、40.4 不命中）
+      - operator: boundary_value    # 数值扰动：每个独立数值字面量 N → N+delta
+        kind: number
+        delta: 1
 
 设计约束：
-  * 只做"独立符号"交换（两侧为标识符/数字/右括号等），不做表达式重写，
-    避免产生语法错误变异体；
-  * 默认掩码 //、#、!-->、/* */、--[[ ]] 与 "..." / '...' 字面量
+  * 只做"独立符号/字面量"替换，不做表达式重写，降低产生语法错误变异体的概率；
+  * 默认掩码 //、#、!-->、/* */、--[[ ]] 与 "..." / '...' / `...` 字面量
     （Go/Rust/JS/C 系注释通吃；额外语言可通过 swap 正则自适配）；
+  * 数值规则只认十进制整数字面量与带类型后缀的写法（50L、1.5f）；科学计数法、
+    十六进制、下划线分隔（1_000）因后接标识符字符而天然排除；
   * 变异点定位精度低于 AST —— 报告中 engine 记为 "rules"，
     用于与 AST 级得分区分（与词法回退同一审计口径）。
 """
@@ -30,7 +34,12 @@ from metatest.mutators.base import Mutation, Mutator, MutantSpec, line_starts, o
 
 
 def load_rule_files(paths, base_dir=None) -> list:
-    """加载 YAML 规则文件 → [{operator, swaps}]，去重合并。相对路径基于 base_dir（项目根）。"""
+    """加载 YAML 规则文件 → 规则列表，去重合并。相对路径基于 base_dir（项目根）。
+
+    规则两种形态（见模块 docstring）：
+      swap（默认）→ {"operator": 名称, "swaps": [(from, to), ...]}
+      number      → {"operator": 名称, "kind": "number", "delta": 非零整数}
+    """
     import yaml
 
     if isinstance(paths, (str, Path)):
@@ -48,10 +57,25 @@ def load_rule_files(paths, base_dir=None) -> list:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError as e:
             raise MutationError(f"规则文件 YAML 解析失败: {p}: {e}")
-        for rule in data.get("rules", []) or []:
+        for rule in (data.get("rules") or []):
+            if not isinstance(rule, dict):
+                continue
             name = str(rule.get("operator", "")).strip()
+            if not name:
+                continue
+            kind = str(rule.get("kind", "swap")).strip().lower()
+            if kind == "number":
+                delta = _parse_delta(rule.get("delta", 1), p)
+                key = (name, "number", delta)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rules.append({"operator": name, "kind": "number", "delta": delta})
+                continue
+            if kind != "swap":
+                raise MutationError(f"规则文件 {p}: 未知 kind {kind!r}（支持 swap / number）")
             swaps = rule.get("swaps") or []
-            if not name or not swaps:
+            if not swaps:
                 continue
             norm = []
             for pair in swaps:
@@ -61,12 +85,25 @@ def load_rule_files(paths, base_dir=None) -> list:
                         norm.append((a, b))
             if not norm:
                 continue
-            key = (name, tuple(sorted(norm)))
+            key = (name, "swap", tuple(sorted(norm)))
             if key in seen:
                 continue
             seen.add(key)
             rules.append({"operator": name, "swaps": norm})
     return rules
+
+
+def _parse_delta(raw, path) -> int:
+    """数值规则的 delta：必须是非零整数（float 仅接受整数值，如 1.0）。"""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise MutationError(f"规则文件 {path}: delta 必须是非零整数，实际 {raw!r}")
+    if isinstance(raw, float):
+        if not raw.is_integer():
+            raise MutationError(f"规则文件 {path}: delta 必须是非零整数，实际 {raw!r}")
+        raw = int(raw)
+    if raw == 0:
+        raise MutationError(f"规则文件 {path}: delta 不能为 0（替换后与原文相同）")
+    return raw
 
 
 class RuleMutator(Mutator):
@@ -88,14 +125,7 @@ class RuleMutator(Mutator):
         return [r for r in self.rules if r["operator"] in allowed]
 
     def generate_for_file(self, rel_path: str, source: str, operators: list) -> list:
-        masked = _mask(source)
-        mutations = []
-        for rule in self._active_rules(operators):
-            for sym_from, sym_to in rule["swaps"]:
-                mutations.extend(
-                    _swap_standalone(masked, source, sym_from, sym_to,
-                                     rule["operator"])
-                )
+        mutations = apply_rules(_mask(source), source, self._active_rules(operators))
         return self._finalize(rel_path, source, mutations)
 
     def _finalize(self, rel_path, source, mutations) -> list:
@@ -119,6 +149,20 @@ class RuleMutator(Mutator):
             ))
         specs.sort(key=lambda s: (s.start_offset, s.end_offset))
         return specs
+
+
+def apply_rules(masked: str, source: str, rules) -> list:
+    """对掩码后的源码依次应用规则，汇总 Mutation（swap / number 两类规则的共用入口）。"""
+    mutations = []
+    for rule in rules:
+        if rule.get("kind") == "number":
+            mutations.extend(_number_mutations(masked, rule["operator"], rule["delta"]))
+            continue
+        for sym_from, sym_to in rule["swaps"]:
+            mutations.extend(
+                _swap_standalone(masked, source, sym_from, sym_to, rule["operator"])
+            )
+    return mutations
 
 
 def _mask(text: str) -> str:
@@ -166,6 +210,22 @@ def _mask(text: str) -> str:
                 if text[k] != "\n":
                     chars[k] = " "
             i = j
+        elif c == "`":
+            # JS/TS 模板字符串：整段（含 ${} 内插）按字面量保守处理，
+            # 否则 `a == b` 这类文本会被当成比较运算变异
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "`":
+                    break
+                j += 1
+            j = min(j + 1, n)
+            for k in range(i + 1, max(i + 1, j - 1)):
+                if text[k] != "\n":
+                    chars[k] = " "
+            i = j
         else:
             i += 1
     return "".join(chars)
@@ -174,6 +234,33 @@ def _mask(text: str) -> str:
 _ID_OK = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_)$")
 _OP_CHARS = set("=+-*/%<>&|^~!?:.,")
 _PREFIX_SYMBOLS = {"!", "~"}
+
+# 独立十进制数值字面量：两侧不得是标识符/成员访问/小数点，可带类型后缀（50L、1.5f）。
+# 科学计数法（1.5e3）、十六进制（0x1F）、下划线分隔（1_000）后接标识符字符，天然不命中。
+_NUMERIC_LITERAL = re.compile(r"(?<![\w.$])(\d+(?:\.\d+)?)([lLfFdD])?(?![\w.$])")
+
+
+def _is_numeric_literal(sym: str) -> bool:
+    return bool(re.fullmatch(r"\d+(?:\.\d+)?[lLfFdD]?", sym or ""))
+
+
+def _number_mutations(masked: str, operator: str, delta: int) -> list:
+    """每个独立数值字面量 N → N+delta（规则级 boundary_value）。
+
+    整数字面量走整数运算（大整数不丢精度）；小数字面量保持原有小数位数
+    （200.0 → 201.0，而不是 201）。
+    """
+    out = []
+    for m in _NUMERIC_LITERAL.finditer(masked):
+        head, suffix = m.group(1), m.group(2) or ""
+        if "." in head:
+            new_head = f"{float(head) + delta:.{len(head.split('.')[1])}f}"
+        else:
+            new_head = str(int(head) + delta)
+        original, mutated = head + suffix, new_head + suffix
+        out.append(Mutation(m.start(), m.end(), mutated, operator,
+                            f"数值字面量 {original} → {mutated}"))
+    return out
 
 
 def _is_ident_char(ch: str) -> bool:
@@ -204,12 +291,19 @@ def _swap_standalone(masked: str, source: str, sym_from: str, sym_to: str,
     """在掩码文本中定位独立符号，返回 Mutation 列表。
 
     中缀符号（==、&&、+…）：两侧最近的非空字符需为标识符/数字/')' 与 标识符/数字/'('；
-    前缀符号（!、~）：右侧非空字符需为标识符，紧邻左侧不得是 '='/'!'（排除 != 内部）。
+    前缀符号（!、~）：右侧非空字符需为标识符，紧邻左侧不得是 '='/'!'（排除 != 内部）；
+    数值字面量（404、1.5）：按"整个字面量"匹配，1404 / 40.4 中的 404 不算命中。
     """
     out = []
     i = 0
     n = len(masked)
     slen = len(sym_from)
+    if _is_numeric_literal(sym_from):
+        for m in _NUMERIC_LITERAL.finditer(masked):
+            if m.group(0) == sym_from:
+                out.append(Mutation(m.start(), m.end(), sym_to, operator,
+                                    f"规则交换 {sym_from} → {sym_to}"))
+        return out
     prefix = sym_from in _PREFIX_SYMBOLS
     # 关键字/标识符交换（true↔false、null↔0 等）：按词边界匹配，不走符号邻接规则
     word = sym_from.isidentifier()

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from metatest.models import Mutant, MutantStatus
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2  # v2：键加入测试集指纹（只改测试的变更不再复用旧判定）
 _CACHEABLE = {MutantStatus.KILLED, MutantStatus.SURVIVED, MutantStatus.TIMEOUT}
 
 
@@ -32,7 +32,12 @@ class ResultCache:
                 self._data = {}
 
     @staticmethod
-    def key(cfg, mutant: Mutant, patched_hash: str) -> str:
+    def key(cfg, mutant: Mutant, patched_hash: str, tests_fingerprint: str = "") -> str:
+        """缓存键 = 变异体身份 + 被测源码哈希 + **测试集指纹**。
+
+        tests_fingerprint 缺失时退化为旧口径（兼容直接调用的旧代码），
+        但引擎始终传入 —— 否则"只改测试不改源码"会复用旧判定（2026-12 实测踩坑）。
+        """
         payload = json.dumps(
             [
                 _CACHE_VERSION,
@@ -48,6 +53,7 @@ class ResultCache:
                 mutant.original,
                 mutant.mutated,
                 patched_hash,
+                tests_fingerprint,
             ],
             ensure_ascii=False,
         )

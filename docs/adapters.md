@@ -140,6 +140,26 @@ project:
 要点：只做独立符号交换（不做表达式重写），注释/字符串/行注释自动屏蔽；
 规则文件的 operator 名进入报告（可与内置算子名不同）。
 
+### 完整示例：JS + vitest（examples/java_demo/frontend）
+
+`examples/java_demo/frontend` 是可运行的端到端参考：业务代码 `src/money.js`
+（与 `java_demo` 的 `OrderService` 同一套语义）、vitest 单测 `tests/`、
+JS 规则 `rules/js-rules.yaml`（符号交换与内置 Java 规则同源，跨技术栈分数可比）、
+`metatest.yaml` 用 `test_cmd: "vitest run --reporter=junit --outputFile=junit.xml"`
+接 JUnit XML 结果解析。
+
+```bash
+npm i -g vitest        # 沙箱复制会排除 node_modules，vitest 需全局可用
+cd examples/java_demo/frontend && metatest run
+```
+
+两个写法陷阱（都会让变异体虚假存活，实测踩过）：
+
+1. **断言引用被测常量**：`expect(shipping(FREE_SHIPPING_TOTAL)).toBe(0)` 在阈值
+   `200 → 201` 被变异时输入与期望一起漂移。断言用字面量 `expect(shipping(200)).toBe(0)`。
+2. **边界只测极端**：`qty <= 0` 换成 `qty <= 1` 后，只测 0/负数的用例全过；
+   补一个"恰好合法的最小值"（`split(1)`）才能杀死。
+
 ## 变异策略注册表（按语言自动选择）
 
 统一入口按"策略链"为语言选择最佳可用变异引擎（`mutation.strategy` / CLI `--strategy`）：
