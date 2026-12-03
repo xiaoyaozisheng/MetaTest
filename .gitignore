@@ -43,3 +43,4 @@ external/
 
 # 历史残留（与 MetaTest 无关）
 cloud-deploy-guide/
+*.metatest-run.log
