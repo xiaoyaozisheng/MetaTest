@@ -1248,6 +1248,48 @@ class TestInitLanguageDetection:
         assert "language: java" in yaml_text
         assert 'source_roots: ["src/main/java"]' in yaml_text
 
+    # ---- JS/TS 仓库识别（2026-12 FlowWeld 实测驱动）----
+
+    @staticmethod
+    def _js_ts_workspace(root):
+        """npm workspaces 两层结构：根 package.json + 根级 tests/ + packages/db。"""
+        (root / "tests").mkdir()
+        (root / "tests" / "unit").mkdir()
+        (root / "package.json").write_text(
+            '{"name": "fw", "workspaces": ["packages/*", "apps/*"]}\n', encoding="utf-8")
+        (root / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+        pkg = root / "packages" / "db"
+        pkg.mkdir(parents=True)
+        (pkg / "package.json").write_text('{"name": "@fw/db"}\n', encoding="utf-8")
+        (pkg / "src").mkdir()
+        (pkg / "src" / "index.ts").write_text("export const x = 1;\n", encoding="utf-8")
+
+    def test_js_ts_workspace_detected_with_guidance(self, tmp_path):
+        root = tmp_path / "fw"
+        root.mkdir()
+        self._js_ts_workspace(root)
+        d = self._detail(root)
+        assert d.language == "js_ts" and d.confidence == "high"
+        assert ("packages/db", "JS/TS") in d.unsupported
+        # 根级 tests/ 弱布局信号不再把 TS 仓库判成 python
+        assert not any(name == "python" and score >= 40 for name, score in d.candidates)
+        proc = self._run_cli(["init", "."], root)
+        assert proc.returncode == 2
+        assert "JS/TS" in proc.stdout
+        assert "command" in proc.stdout  # 接入路径指向 command 适配器
+        assert not (root / "metatest.yaml").exists()
+
+    def test_c_score_ignores_node_modules_noise(self, tmp_path):
+        # node_modules 深处的 node-gyp .c 文件曾给 c 白加 30 分，制造虚假歧义
+        root = tmp_path / "cproj"
+        root.mkdir()
+        (root / "Makefile").write_text("all:\n", encoding="utf-8")
+        noise = root / "node_modules" / "node-gyp-src"
+        noise.mkdir(parents=True)
+        (noise / "binding.c").write_text("int main(){}\n", encoding="utf-8")
+        d = self._detail(root)
+        assert dict(d.candidates).get("c") == 40  # 只算 Makefile
+
 
 class TestBaselineDiagnostics:
     """基线失败时要把原因带到日志里，而不是只给一个计数。"""

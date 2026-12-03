@@ -40,6 +40,39 @@ def _ignore_matcher(patterns):
     return ignored
 
 
+def _link_kept(project_root: Path, dst: Path, keep) -> list:
+    """keep 中的名字不参与 ignore；目录用 junction/symlink 链接而非复制。
+
+    动机（2026-12 FlowWeld 实测）：JS 项目的 node_modules 动辄数百 MB，
+    每个变异体全量拷贝不可行；但不带依赖沙箱里 vitest.config 的
+    `import from "vitest/config"` 会 ERR_MODULE_NOT_FOUND。链接是零拷贝解：
+    变异发生在沙箱内的源码上，依赖经链接只读引用，rmtree 清理时只删链接
+    本身（已实测不穿透）。
+    """
+    linked = []
+    for name in keep or ():
+        if not isinstance(name, str) or not name or os.sep in name or "/" in name:
+            continue  # 只支持顶层名字，避免链接语义歧义
+        src = project_root / name
+        dst_path = dst / name
+        if not src.exists() or dst_path.exists():
+            continue
+        try:
+            if src.is_dir():
+                if os.name == "nt":
+                    import _winapi
+
+                    _winapi.CreateJunction(str(src), str(dst_path))
+                else:
+                    os.symlink(str(src), str(dst_path), target_is_directory=True)
+            else:
+                shutil.copy2(src, dst_path)
+            linked.append(name)
+        except OSError as exc:
+            logger.warning("沙箱链接 %s 失败（%s），该依赖不在沙箱内可用", name, exc)
+    return linked
+
+
 def _copy_entry(src: Path, dst: Path) -> None:
     if src.is_symlink():
         try:
@@ -82,12 +115,13 @@ def _copy_tree(src: Path, dst: Path, ignored) -> list:
 class Sandbox:
     """一次性工作目录副本。"""
 
-    def __init__(self, path: Path, skipped=()):
+    def __init__(self, path: Path, skipped=(), linked=()):
         self.path = path
         self.skipped = list(skipped)
+        self._linked = list(linked)
 
     @classmethod
-    def create(cls, project_root, extra_excludes=()) -> "Sandbox":
+    def create(cls, project_root, extra_excludes=(), keep=()) -> "Sandbox":
         project_root = Path(project_root)
         if not project_root.is_dir():
             # 显式报错：否则空复制会让后续测试以「0 用例」的形式静默失败
@@ -95,6 +129,7 @@ class Sandbox:
         ignored = _ignore_matcher(list(SANDBOX_IGNORES) + [str(e) for e in extra_excludes])
         dst = Path(tempfile.mkdtemp(prefix="metast_"))
         skipped = _copy_tree(project_root, dst, ignored)
+        linked = _link_kept(project_root, dst, keep)
         if skipped:
             key = frozenset(skipped)
             if key not in _WARNED_SKIPS:
@@ -104,7 +139,11 @@ class Sandbox:
                     "沙箱复制跳过 %d 个被占用/无权限的文件（如 %s），不影响其余评估",
                     len(skipped), preview,
                 )
-        return cls(dst, skipped)
+        return cls(dst, skipped, linked)
+
+    @property
+    def linked(self) -> list:
+        return getattr(self, "_linked", [])
 
     def cleanup(self) -> None:
         shutil.rmtree(self.path, ignore_errors=True)

@@ -54,6 +54,69 @@ _UNSUPPORTED_MARKERS = (
     ("Cargo.toml", "Rust"),
 )
 
+#: 根目录级 JS/TS 标记：存在时压过「存在 src/ 或 tests/」这类语言无关的弱布局信号
+_JS_TS_ROOT_MARKERS = ("package.json", "tsconfig.json", "jsconfig.json", "deno.json")
+#: 其它语言的强标记——存在时根目录不算纯 JS/TS（真多语言仓库交还打分逻辑）
+_OTHER_LANG_ROOT_MARKERS = (
+    "pyproject.toml", "setup.py", "pom.xml", "build.gradle",
+    "build.gradle.kts", "CMakeLists.txt",
+)
+
+
+def _root_is_js_ts(root: Path) -> bool:
+    """根目录是否应按 JS/TS 仓库对待（2026-12 FlowWeld 实测驱动）。
+
+    FlowWeld（npm workspaces + 根级 tests/）在旧逻辑下：python 靠「存在 tests/」
+    拿 40 分、c 靠 node_modules 深处的 .c 文件拿 30 分，10 分之差触发"歧义"拒绝，
+    且提示语让 JS 项目去 --language java。根目录有 package.json 时，
+    src/tests 布局信号不应再代表 Python/C。
+    """
+    if not any((root / m).exists() for m in _JS_TS_ROOT_MARKERS):
+        return False
+    if any((root / m).exists() for m in _OTHER_LANG_ROOT_MARKERS):
+        return False
+    return not list(root.glob("*.py"))
+
+
+def _workspace_dirs(root: Path) -> list:
+    """npm/pnpm workspaces 声明的子包目录（含 package.json 的两层结构）。
+
+    npm workspaces 的真实形态是 packages/db、apps/web——通用扫描只下一层
+    会全部漏掉，从 package.json 的 workspaces 字段精确解析。
+    """
+    import json
+
+    globs = []
+    pkg = root / "package.json"
+    if pkg.exists():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8-sig"))
+            ws = data.get("workspaces") or []
+            globs.extend(ws if isinstance(ws, list) else [])
+        except (OSError, ValueError):
+            pass
+    pnpm = root / "pnpm-workspace.yaml"
+    if pnpm.exists():
+        try:
+            import yaml
+
+            data = yaml.safe_load(pnpm.read_text(encoding="utf-8")) or {}
+            pkgs = data.get("packages") or []
+            globs.extend(pkgs if isinstance(pkgs, list) else [])
+        except Exception:
+            pass
+    dirs = []
+    for g in globs:
+        if not isinstance(g, str):
+            continue
+        try:
+            for p in sorted(root.glob(g)):
+                if p.is_dir() and (p / "package.json").exists():
+                    dirs.append(p)
+        except OSError:
+            continue
+    return dirs
+
 
 @dataclass(frozen=True)
 class LanguageDetection:
@@ -118,37 +181,87 @@ def _score_candidates(root: Path) -> list:
 
 
 def _scan_subprojects(root: Path):
-    """下探一层子目录，找出得分够格的子工程与无适配器的技术栈。"""
+    """下探找子工程与无适配器的技术栈。
+
+    三路来源（FlowWeld 实测驱动，npm workspaces 是两层结构，通用一层扫描全漏）：
+    1. package.json 的 workspaces 字段 / pnpm-workspace.yaml —— 精确；
+    2. 通用一层扫描（目录自带强标记）；
+    3. 顶层目录无标记但其直接子目录有 package.json —— 二层 peek。
+    """
     found, unsupported = [], []
+    seen: set = set()
+
+    def classify(p: Path):
+        """返回 (rel_name, kind)：kind ∈ found/unsupported/None。"""
+        rel = p.relative_to(root).as_posix()
+        if rel in seen:
+            return None
+        seen.add(rel)
+        name, score = _score_candidates(p)[0]
+        # package.json / tsconfig 优先于弱布局信号：Vue 项目也有 src/，python 适配器
+        # 仅凭「存在 src/」就能拿 40 分，会给出「去 frontend 建 python 配置」的错建议
+        if score < DETECT_SCORE_STRONG and (p / "package.json").exists():
+            unsupported.append((rel, "JS/TS"))
+            return "unsupported"
+        if score >= DETECT_SCORE_MIN:
+            found.append((rel, name, score))
+            return "found"
+        for marker, tech in _UNSUPPORTED_MARKERS:
+            if (p / marker).exists():
+                unsupported.append((rel, tech))
+                return "unsupported"
+        return None
+
+    for p in _workspace_dirs(root):
+        classify(p)
+
     try:
         entries = sorted(p for p in root.iterdir() if p.is_dir())
     except OSError:
-        return (), ()
+        entries = []
     for sub in entries[:64]:
         if sub.name.startswith(".") or sub.name in _SUBPROJECT_SKIP:
             continue
-        name, score = _score_candidates(sub)[0]
-        # package.json / tsconfig 优先于弱布局信号：Vue 项目也有 src/，python 适配器
-        # 仅凭「存在 src/」就能拿 40 分，会给出「去 frontend 建 python 配置」的错建议
-        if score < DETECT_SCORE_STRONG and (sub / "package.json").exists():
-            unsupported.append((sub.name, "JS/TS"))
+        kind = classify(sub)
+        if kind is not None:
             continue
-        if score >= DETECT_SCORE_MIN:
-            found.append((sub.name, name, score))
-            continue
-        for marker, tech in _UNSUPPORTED_MARKERS:
-            if (sub / marker).exists():
-                unsupported.append((sub.name, tech))
-                break
+        # 二层 peek：apps/web、packages/db 这类没有顶层 package.json 的工作区目录
+        if _workspace_dirs(sub) or _js_ts_children(sub):
+            for child in _workspace_dirs(sub) or _js_ts_children(sub):
+                classify(child)
     return tuple(found), tuple(unsupported)
+
+
+def _js_ts_children(parent: Path) -> list:
+    """parent 的直接子目录中有 package.json 的（二层 peek 用）。"""
+    try:
+        return [p for p in sorted(parent.iterdir())
+                if p.is_dir() and p.name not in _SUBPROJECT_SKIP
+                and not p.name.startswith(".") and (p / "package.json").exists()]
+    except OSError:
+        return []
 
 
 def detect_language_detail(project_root, *, scan_subprojects: bool = True) -> LanguageDetection:
     """探测语言并返回完整证据。
 
-    根目录无结论时才下探子工程（避免正常项目多付一倍扫描成本）。
+    根目录无结论、或结论为 JS/TS（无原生适配器、需列出接入路径）时下探子工程。
     """
     root = Path(project_root)
+    if _root_is_js_ts(root):
+        detection = LanguageDetection(
+            language="js_ts", score=100, confidence="high",
+            candidates=(("js_ts", 100),),
+        )
+        if scan_subprojects:
+            subprojects, unsupported = _scan_subprojects(root)
+            detection = LanguageDetection(
+                language="js_ts", score=100, confidence="high",
+                candidates=(("js_ts", 100),),
+                subprojects=subprojects, unsupported=unsupported,
+            )
+        return detection
+
     ranked = _score_candidates(root)
     best_name, best_score = ranked[0]
     runner_up = ranked[1][1] if len(ranked) > 1 else 0

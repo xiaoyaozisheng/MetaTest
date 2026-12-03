@@ -153,6 +153,16 @@ npm i -g vitest        # 沙箱复制会排除 node_modules，vitest 需全局�
 cd examples/java_demo/frontend && metatest run
 ```
 
+真实 JS/TS 项目（依赖装在本地 node_modules、config 里 `import from 'vitest/config'`）
+用 `sandbox.keep` 把依赖以 junction/symlink 零拷贝链接进沙箱，无需全局安装、
+项目文件一行不用改：
+
+```yaml
+project:
+  sandbox:
+    keep: ["node_modules"]   # 目录 → junction/symlink；清理只删链接，不影响真实依赖
+```
+
 两个写法陷阱（都会让变异体虚假存活，实测踩过）：
 
 1. **断言引用被测常量**：`expect(shipping(FREE_SHIPPING_TOTAL)).toBe(0)` 在阈值

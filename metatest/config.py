@@ -135,6 +135,9 @@ class CacheOptions:
 @dataclass
 class SandboxOptions:
     copy_exclude: list = field(default_factory=list)
+    # 链接进沙箱的顶层名字（如 node_modules）：目录用 junction/symlink 零拷贝引用，
+    # 文件用 copy2。JS 项目依赖不被 SANDBOX_IGNORES 排除、vitest 等才能在沙箱内跑
+    keep: list = field(default_factory=list)
 
 
 @dataclass
@@ -323,7 +326,8 @@ def load_config(path, project_root=None) -> ProjectConfig:
             enabled=bool(cache.get("enabled", True)),
             dir=str(cache.get("dir", ".metatest")),
         )
-        sandbox_opts = SandboxOptions(copy_exclude=list(sandbox.get("copy_exclude") or []))
+        sandbox_opts = SandboxOptions(copy_exclude=list(sandbox.get("copy_exclude") or []),
+                                      keep=list(sandbox.get("keep") or []))
         report_opts = ReportOptions(
             formats=list(report.get("formats") or ["html", "json", "junit_xml"]),
             output_dir=str(report.get("output_dir", ".metatest/report")),

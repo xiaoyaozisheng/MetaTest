@@ -538,23 +538,40 @@ def _validate_config_roots(text: str, target: Path, language: str) -> dict:
 
 
 def _report_unconclusive(detection, target: Path, out: Output) -> None:
-    """探测拿不出结论时，把证据摆出来并给出可执行建议（不写盘）。"""
-    out.important(
-        f"[init] 无法确定项目语言：{target} 的探测证据不足"
-        f"（最高 {detection.score} 分，低于阈值 {DETECT_SCORE_MIN}）。")
-    out.important(f"  候选分值：{detection.evidence_text()}")
-    out.important("  评分说明：根目录零散的 *.py 每个项目只算 20 分，不足以认定整个仓库是 "
-                  "Python 项目；pom.xml/build.gradle/src/main/java 等构建标记才是强证据。")
+    """探测拿不出结论时，把证据摆出来并给出可执行建议（不写盘）。
+
+    两个分支文案必须分开（2026-12 FlowWeld 实测：40 分触发的是"领先不足"，
+    旧文案却说"低于阈值 40"，数值自相矛盾误导用户）。
+    """
+    if detection.confidence == "none":
+        out.important(
+            f"[init] 无法确定项目语言：{target} 的探测证据不足"
+            f"（最高 {detection.score} 分，低于阈值 {DETECT_SCORE_MIN}）。")
+        out.important(f"  候选分值：{detection.evidence_text()}")
+        out.important("  评分说明：根目录零散的 *.py 每个项目只算 20 分，不足以认定整个仓库是 "
+                      "Python 项目；pom.xml/build.gradle/src/main/java 等构建标记才是强证据。")
+    else:  # low：过了阈值但领先不足，判定歧义
+        ranked = list(detection.candidates)
+        first = f"{ranked[0][0]}:{ranked[0][1]}" if ranked else "无"
+        second = f"{ranked[1][0]}:{ranked[1][1]}" if len(ranked) > 1 else "无"
+        out.important(
+            f"[init] 无法确定项目语言：{target} 的证据存在歧义"
+            f"（第一 {first} 领先第二 {second} 不足 {DETECT_MARGIN} 分）。")
+        out.important(f"  候选分值：{detection.evidence_text()}")
+        out.important("  评分说明：注意「存在 src/ 或 tests/」是语言无关的弱布局信号；"
+                      "根目录的 package.json/tsconfig.json 会被识别为 JS/TS 仓库并给出接入路径。")
     if detection.subprojects:
         out.important("  发现子工程（这个根目录更像 monorepo，请在子工程目录单独 init）：")
         for name, language, score in detection.subprojects:
             out.important(f"    - {name}/ → {language}（{score} 分）"
                           f"    metatest init {name} --language {language}")
     if detection.unsupported:
-        techs = "、".join(f"{name}/（{tech}）" for name, tech in detection.unsupported)
-        out.important(f"  暂不支持变异的子工程：{techs}——MetaTest 目前只有 "
-                      "python/c/java/command 适配器")
-    out.important("  未写入 metatest.yaml。确认语言后重跑：metatest init <dir> --language java")
+        techs = "、".join(f"{name}/（{tech}）" for name, tech in detection.unsupported[:8])
+        out.important(f"  暂不支持变异的技术栈：{techs}——MetaTest 目前只有 "
+                      "python/c/java/command 适配器；JS/TS 可用 command 适配器接入"
+                      "（docs/adapters.md 规则化变异一节）")
+    out.important("  未写入 metatest.yaml。可用 --language <python|c|java|command> 显式指定"
+                  "（JS/TS 仓库请直接手写 command 配置，见上一条提示）")
 
 
 def cmd_init(args, out: Output) -> int:
@@ -575,6 +592,20 @@ def cmd_init(args, out: Output) -> int:
     else:
         detection = detect_language_detail(target)
         language = detection.language
+        if language == "js_ts":
+            # JS/TS 仓库：没有原生变异适配器，生成配置只会误导；
+            # 给出 command 适配器 + 规则化变异的接入路径（2026-12 FlowWeld 实测）
+            out.important("[init] 检测到 JS/TS 仓库（根目录 package.json/tsconfig.json）。"
+                          "MetaTest 暂无 JS/TS 原生变异适配器，不自动生成配置。")
+            if detection.unsupported:
+                names = "、".join(name for name, _tech in detection.unsupported[:8])
+                out.important(f"  工作区子包：{names}")
+            out.important("  接入路径：用 command 适配器 + 规则化变异 —— 手写 metatest.yaml"
+                          "（language: command、test_cmd 带 --reporter=junit、"
+                          "mutation.rule_files 指向 JS 符号交换规则、sandbox.keep: [node_modules]）")
+            out.important("  完整参考：docs/adapters.md 的「JS + vitest」一节，"
+                          "或 examples/java_demo/frontend（可直接照抄的端到端示例）")
+            return EXIT_PLATFORM
         if not detection.conclusive:
             _report_unconclusive(detection, target, out)
             return EXIT_PLATFORM

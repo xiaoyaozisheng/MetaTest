@@ -19,6 +19,29 @@ from metatest.proc import run_command
 
 logger = logging.getLogger("metatest")
 
+#: 探测 C 源码时跳过的目录（依赖/构建产物里的 .c 文件是噪音，不是证据）
+_C_PROBE_SKIP = {
+    "node_modules", ".git", "dist", "build", "target", "out", "venv", ".venv",
+    "__pycache__", "coverage", "vendor", "third_party", "archive",
+}
+
+
+def _has_c_sources(root: Path) -> bool:
+    """剪枝遍历找 .c/.h：不进依赖与构建产物目录。"""
+    stack = [root]
+    while stack:
+        try:
+            entries = list(stack.pop().iterdir())
+        except OSError:
+            continue
+        for p in entries:
+            if p.is_dir():
+                if p.name not in _C_PROBE_SKIP and not p.name.startswith("."):
+                    stack.append(p)
+            elif p.suffix in (".c", ".h"):
+                return True
+    return False
+
 
 class CAdapter(BaseAdapter):
     name = "c"
@@ -32,7 +55,9 @@ class CAdapter(BaseAdapter):
             score += 50
         if (root / "Makefile").exists() or (root / "makefile").exists():
             score += 40
-        if list(root.glob("**/*.c")) or list(root.glob("**/*.h")):
+        # 旧实现用 root.glob("**/*.c") 递归全仓库——FlowWeld（JS monorepo）靠
+        # node_modules 里 node-gyp 的 .c 文件白拿 30 分，制造虚假歧义。改为剪枝遍历
+        if _has_c_sources(root):
             score += 30
         return min(score, 100)
 

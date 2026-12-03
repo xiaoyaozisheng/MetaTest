@@ -20,7 +20,7 @@ metatest init [dir] [--language python|c|java|command] [--force]
 | 根目录存在 `src/` 或 `tests/` | +40 |
 | `pom.xml` / `build.gradle(.kts)` / wrapper | +50 / +40 / +20 |
 | `src/main/java`、`src/test/java` | +30 / +20 |
-| `CMakeLists.txt` / `Makefile` / 任意 `*.c` | +50 / +40 / +30 |
+| `CMakeLists.txt` / `Makefile` / C/C++ 源码（剪枝遍历，不进 node_modules 等） | +50 / +40 / +30 |
 
 判定规则：
 
@@ -29,8 +29,16 @@ metatest init [dir] [--language python|c|java|command] [--force]
    不足以认定整个仓库是 Python 项目；
 2. 最高分 **≥ 60** 直接采纳；
 3. 40–59 分时要求领先第二名 **≥ 20 分**，否则判为歧义（同样不写盘）；
-4. 根目录拿不出结论时会 **下探一层子目录**，列出 `backend/`、`frontend/` 这类子工程的
-   语言与建议命令，提示你「去子工程目录执行 init」，而不是在仓库根目录编一份错配置。
+4. 根目录拿不出结论时会 **下探子目录**，列出 `backend/`、`frontend/` 这类子工程的
+   语言与建议命令，提示你「去子工程目录执行 init」，而不是在仓库根目录编一份错配置；
+   npm/pnpm workspaces（`packages/db` 这类两层结构）会从 package.json 的 workspaces
+   字段精确解析，不会漏报。
+
+**JS/TS 仓库识别**（FlowWeld 实测驱动）：根目录有 `package.json`/`tsconfig.json` 且
+没有其它语言的强标记时，`src/`、`tests/` 这类语言无关的弱布局信号不再参与打分
+（旧逻辑曾把带 `tests/` 的 TS monorepo 判成 python、把 node_modules 深处的 .c 文件
+算作 C 证据）。识别为 JS/TS 后不自动生成配置，而是给出 command 适配器 +
+规则化变异的接入路径（参考 `examples/java_demo/frontend`）。
 
 **写盘前校验**：生成的 `source_roots` / `test_roots` 必须指向真实存在的目录。
 `source_roots` 为空或指向不存在的路径 → 拒绝写盘（退出码 2）并说明怎么改；
@@ -56,7 +64,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（136）→ **自动化测试**（44）→ **接口测试**（25），合计 205 个用例。
+**功能测试**（140）→ **自动化测试**（44）→ **接口测试**（25），合计 209 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|

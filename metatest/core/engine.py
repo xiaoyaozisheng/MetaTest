@@ -213,7 +213,8 @@ class MutationEngine:
 
     def _run_baseline(self) -> TestRunResult:
         self.progress(f"[baseline] 运行基线测试: {self.config.test_cmd}")
-        with Sandbox.create(self.project_root, self.config.sandbox.copy_exclude) as sb:
+        with Sandbox.create(self.project_root, self.config.sandbox.copy_exclude,
+                       keep=self.config.sandbox.keep) as sb:
             if sb.skipped:
                 preview = "、".join(sb.skipped[:3]) + ("…" if len(sb.skipped) > 3 else "")
                 self.progress(
@@ -300,7 +301,8 @@ class MutationEngine:
 
     def _execute_mutant(self, mutant: Mutant, patched_text: str, timeout: float,
                         test_ids=None):
-        with Sandbox.create(self.project_root, self.config.sandbox.copy_exclude) as sb:
+        with Sandbox.create(self.project_root, self.config.sandbox.copy_exclude,
+                       keep=self.config.sandbox.keep) as sb:
             target = sb.path / mutant.path
             target.parent.mkdir(parents=True, exist_ok=True)
             # 按字节写：避免 Windows 文本模式把 CRLF 翻译成 CRCRLF
