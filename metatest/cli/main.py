@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import logging
+import os
 import re
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from metatest import __version__
@@ -95,9 +98,99 @@ def evaluate_gate(cfg, analysis: AnalysisResult, quality) -> tuple:
 # ---------------------------------------------------------------------------
 
 
+def _pid_alive(pid) -> bool:
+    """跨平台检查进程是否存活。注意 Windows 上 os.kill(pid, 0) 会 TerminateProcess，不可用。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == STILL_ACTIVE
+            return False
+        finally:
+            kernel32.CloseHandle(handle)
+    import errno
+
+    try:
+        os.kill(pid, 0)
+    except OSError as e:
+        return e.errno == errno.EPERM
+    return True
+
+
+class _RunLock:
+    """并发保护：同一项目同时只允许一个 metatest run。
+
+    背景（2026-12 XaioyaoZisheng 实测）：287 体评估跑到一半，若再从控制台或
+    第二个终端发起 run，会重复执行全部变异体并互相覆盖报告/缓存。锁文件带 pid，
+    进程死亡自动识别为残留；atexit 保证正常退出即清理。
+    """
+
+    def __init__(self, root: Path):
+        self.path = root / ".metatest" / "run.lock"
+
+    def acquire(self, out: Output, force: bool = False) -> bool:
+        if self.path.exists():
+            info = {}
+            try:
+                info = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+            pid = info.get("pid")
+            if _pid_alive(pid) and not force:
+                out.important(
+                    f"安全保护：该项目已有一个 metatest run 在运行（pid {pid}，"
+                    f"自 {info.get('started_at', '?')} 起）。并发运行会重复执行全部变异体并互相覆盖报告。")
+                out.important("  确认没有实例在跑（如上次被强杀留下残留锁）可覆盖：metatest run --force")
+                return False
+            if not _pid_alive(pid):
+                out(f"[run] 清理残留锁（pid {pid} 已不存在）")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({
+                "pid": os.getpid(),
+                "started_at": datetime.now().isoformat(timespec="seconds"),
+            }, ensure_ascii=False), encoding="utf-8")
+        except OSError as e:
+            out(f"[run] 无法写运行锁 {self.path}: {e}（继续执行）")
+        return True
+
+    def release(self) -> None:
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def cmd_run(args, out: Output) -> int:
+    # 位置目录参数：metatest run backend ≙ --config backend/metatest.yaml --project-root backend
+    if getattr(args, "dir", None) and not args.config:
+        d = Path(args.dir)
+        if not d.is_dir():
+            out.important(f"[run] 目录不存在: {d}")
+            return EXIT_PLATFORM
+        args.config = d / CONFIG_FILE_NAME
+        if not args.project_root:
+            args.project_root = d
     cfg = load_config(args.config, project_root=args.project_root)
     root = cfg.resolve_root()
+    lock = _RunLock(root)
+    if not lock.acquire(out, force=getattr(args, "force", False)):
+        return EXIT_PLATFORM
+    atexit.register(lock.release)
     if args.parallel:
         cfg.parallelism = args.parallel
     if args.timeout:
@@ -847,6 +940,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", parents=[qv], help="运行变异测试并生成报告（默认命令）")
     common(p)
+    p.add_argument("dir", nargs="?", default=None,
+                   help="项目目录（含 metatest.yaml）；等价于 --config <dir>/metatest.yaml --project-root <dir>。"
+                        "init 提示「去子工程目录」后可直接 metatest run backend")
+    p.add_argument("--force", action="store_true",
+                   help="忽略 run.lock 并发锁（确认没有其它实例在同一项目上运行时使用）")
     p.add_argument("--incremental", action="store_true", help="增量：只评估改动相关变异体")
     p.add_argument("--diff-ref", default=None, help="git diff 基准（默认 HEAD=未提交改动）")
     p.add_argument("--changed-files", default=None, help="逗号分隔的改动文件列表（无 git 场景）")

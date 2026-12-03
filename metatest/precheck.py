@@ -57,7 +57,8 @@ GROUPS = (
                 "expr": ("Config or Classify or Mutator or Junit or Reports or "
                          "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite or "
                          "CacheKey or UnifiedReport or "
-                         "BaselineDiagnostics or InitLanguageDetection"),
+                         "BaselineDiagnostics or InitLanguageDetection or "
+                         "CacheIncrementalSave or RunPositionalDirAndLock"),
             },
             {"files": ["tests/test_precheck.py"], "expr": None},
             {"files": ["tests/test_java_adapter.py", "tests/test_sandbox.py",

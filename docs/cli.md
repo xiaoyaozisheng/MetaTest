@@ -64,7 +64,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（140）→ **自动化测试**（44）→ **接口测试**（25），合计 209 个用例。
+**功能测试**（143）→ **自动化测试**（44）→ **接口测试**（25），合计 212 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|
@@ -101,11 +101,21 @@ metatest ui [--host 127.0.0.1] [--port N] [--no-browser] [--project DIR]
 ## metatest run（核心命令）
 
 ```bash
-metatest run [--config metatest.yaml] [选项]
+metatest run [目录] [--config metatest.yaml] [选项]
 ```
+
+`目录` 是含 `metatest.yaml` 的项目目录（等价于 `--config <dir>/metatest.yaml --project-root <dir>`）；
+monorepo 场景在仓库根可直接 `metatest run backend`，不必先 cd。
 
 流程：加载配置 → 加载插件 → 适配器准备 → 生成变异体 →（增量筛选）→ 基线测试 →
 并行执行（沙箱 + 超时 + 缓存）→ 质量分析 → 报告 → 门禁判定。
+
+**并发保护**：同一项目同时只允许一个 run（`.metatest/run.lock`，锁内含 pid，
+进程死亡自动识别为残留锁并清理）。被拒绝时若确认无实例在跑，用 `--force` 覆盖。
+
+**进度可观测**：长跑期间每判定完 10 个变异体，`.metatest/progress.json` 与缓存
+同步落盘（total/judged/status_counts）——无需等 run 结束即可看真实进度，
+控制台与自动化据此判断，不会读到上次评估的陈旧 `results.json`。
 
 | 选项 | 说明 |
 |------|------|
@@ -123,6 +133,7 @@ metatest run [--config metatest.yaml] [选项]
 | `--output-dir DIR` | 报告输出目录（覆盖配置） |
 | `--formats html,json,junit_xml` | 报告格式（覆盖配置） |
 | `--allow-commands` | 允许执行不可信配置中的命令 |
+| `--force` | 忽略 run.lock 并发锁（确认没有其它实例在同一项目上运行时使用） |
 | `--equivalents FILE` | 等价变异标记文件（默认 `.metatest/equivalents.yaml`） |
 | `--plugin-dir DIR` | 加载插件目录（可多次） |
 

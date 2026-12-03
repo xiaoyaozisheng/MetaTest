@@ -1361,3 +1361,71 @@ class TestBaselineDiagnostics:
         assert "失败详情" in joined and "boom" in joined
         assert "收集阶段报错" in joined
 
+
+
+class TestRunPositionalDirAndLock:
+    """CLI 可用性（2026-12 XaioyaoZisheng 实测反馈）：
+
+    1) init 提示「metatest init backend」后用户会自然尝试 metatest run backend——
+       旧版 run 不接受位置目录参数，报 unrecognized arguments。
+    2) 287 体长跑进行中，第二个人/控制台再发起 run 会重复执行全部变异体并
+       互相覆盖报告——需要 run.lock 并发保护。
+    """
+
+    def _make_sub_project(self, root):
+        proj = root / "proj"
+        for rel, content in MINI_PROJECT.items():
+            p = proj / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8")
+        # 与 _run_cli 子进程使用同一个隔离信任存储
+        os.environ["METATEST_TRUST_STORE"] = str(root / "truststore.json")
+        from metatest.config import grant_trust
+
+        grant_trust(proj / "metatest.yaml")
+        return proj
+
+    def _run_cli(self, args, cwd):
+        import subprocess as sp
+
+        proc = sp.run(
+            [sys.executable, "-m", "metatest", *args],
+            cwd=str(cwd), capture_output=True, text=True, timeout=600,
+            encoding="utf-8", errors="replace",
+            env={**os.environ, "METATEST_TRUST_STORE": str(Path(cwd) / "truststore.json")},
+        )
+        return proc
+
+    def test_run_accepts_positional_dir(self, tmp_path):
+        proj = self._make_sub_project(tmp_path)
+        proc = self._run_cli(["run", "proj"], tmp_path)
+        assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-500:]
+        assert (proj / ".metatest" / "report" / "results.json").exists()
+        assert (proj / ".metatest" / "progress.json").exists()
+
+    def test_run_lock_refuses_concurrent(self, tmp_path):
+        import json as _json
+        import subprocess as sp
+
+        proj = self._make_sub_project(tmp_path)
+        (proj / ".metatest").mkdir(exist_ok=True)
+        # 占位“活进程”：sleep 子进程，pid 真实存在
+        holder = sp.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            (proj / ".metatest" / "run.lock").write_text(
+                _json.dumps({"pid": holder.pid, "started_at": "test"}),
+                encoding="utf-8")
+            proc = self._run_cli(["run", "proj"], tmp_path)
+            assert proc.returncode == 2
+            assert "安全保护" in proc.stdout
+            assert "--force" in proc.stdout
+            # 残留锁（死 pid）→ 自动清理并放行
+            (proj / ".metatest" / "run.lock").write_text(
+                _json.dumps({"pid": 99999999}), encoding="utf-8")
+            proc2 = self._run_cli(["run", "proj"], tmp_path)
+            assert proc2.returncode == 0, proc2.stdout[-2000:]
+        finally:
+            holder.kill()
+            holder.wait(timeout=10)
+
+

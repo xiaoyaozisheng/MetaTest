@@ -9,8 +9,11 @@ from __future__ import annotations
 import ast
 import fnmatch
 import hashlib
+import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 from metatest.adapters.base import BaseAdapter
@@ -136,10 +139,43 @@ class MutationEngine:
                 self._suite_size = test_map.test_count
 
         # 4. 缓存
+        cache_dir = self.project_root / self.config.cache.dir
         cache = ResultCache(
-            self.project_root / self.config.cache.dir / "cache.json",
+            cache_dir / "cache.json",
             enabled=self.config.cache.enabled and not no_cache,
         )
+
+        def _write_progress():
+            """增量写 progress.json：外部（控制台/自动化）无需等 run 结束即可看真实进度。
+
+            与缓存同步落盘——缓存版本丢最近 N 个判定时，进度最多同样陈旧 N 个。
+            """
+            judged_statuses = (MutantStatus.KILLED, MutantStatus.SURVIVED,
+                               MutantStatus.TIMEOUT, MutantStatus.ERROR)
+            tally: dict = {}
+            judged = 0
+            total = 0
+            for m in mutants:
+                if m.status == MutantStatus.EQUIVALENT:
+                    continue
+                total += 1
+                if m.status in judged_statuses:
+                    judged += 1
+                    tally[m.status.value] = tally.get(m.status.value, 0) + 1
+            payload = {
+                "pid": os.getpid(),
+                "total": total,
+                "judged": judged,
+                "status_counts": tally,
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            try:
+                p = cache_dir / "progress.json"
+                tmp = p.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(p)
+            except OSError:
+                pass
         pending = []
         zero_covered = 0
         tests_fp = _tests_fingerprint(self.project_root, self.config.test_roots)
@@ -204,6 +240,7 @@ class MutationEngine:
                         since_save += 1
                         if since_save >= CACHE_SAVE_EVERY:
                             cache.save()
+                            _write_progress()
                             since_save = 0
                         self.progress(
                             f"[{done}/{total}] {status.value:9s} {mutant.location} "
@@ -212,8 +249,10 @@ class MutationEngine:
                 except KeyboardInterrupt:
                     pool.shutdown(wait=True, cancel_futures=True)
                     cache.save()
+                    _write_progress()
                     raise
         cache.save()
+        _write_progress()
 
         analysis.duration_sec = time.monotonic() - start
         return analysis
