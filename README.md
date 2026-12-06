@@ -14,6 +14,9 @@
 
 ## 快速开始
 
+需要 Python 3.10+ 与 `git`（增量模式、测试关联筛选依赖 diff）；C 示例另需 `gcc`
+（CMake 示例需 `cmake`），Java 示例需 Maven + JDK。
+
 ```bash
 pip install -e .            # 本仓库开发安装（C 变异推荐：pip install -e ".[c]"）
 metatest selftest           # 先自检：17 个已知答案基准项目，验证平台自身可信
@@ -23,16 +26,19 @@ metatest run                # 变异测试 + 报告（.metatest/report/report.ht
 echo $?
 ```
 
-### 参与开发：提交前检查
+依赖组合（可选 extras，运行时只硬依赖 `PyYAML`）：
 
-仓库自带 `.githooks/pre-commit`，提交前扫**暂存区**（本机绝对路径 / 密钥格式 /
-内部代号 / 误跟踪产物），零第三方依赖：
+| extra | 装什么 | 什么时候需要 |
+|-------|--------|-------------|
+| `[c]` | `tree-sitter` + `tree-sitter-c` | C 项目语法级变异；不装则退回词法级 |
+| `[desktop]` | `pywebview` | `metatest ui --desktop` 原生窗口 |
+| `[dev]` | `pytest` + `pytest-cov` | 跑本仓库测试 / 贡献代码 |
+| `[full]` | 以上全部 | 想一次装齐 |
 
-```bash
-python scripts/install_hooks.py      # 每台机器跑一次；--uninstall 撤销
-```
+## 界面、自检与命令
 
-明确误报时用 `git commit --no-verify` 跳过；CI 侧同样的扫描见 [docs/ci.md](docs/ci.md)。
+同一套引擎的三种入口：图形界面（窗口 / 浏览器）、启动自检（控制台与 exe 都会跑）、
+命令行。判定语义完全共用，不存在「界面上通过、CLI 上失败」的分叉。
 
 ### 图形界面：桌面窗口版
 
@@ -56,12 +62,13 @@ python scripts/build_exe.py       # 打包成 dist/MetaTest.exe，双击直接�
 
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
-`metatest precheck` 把仓库自带的用例按关注点分成三组跑完，并给出统一结论：
+`metatest precheck` 把仓库自带的用例按关注点分成三组跑完，并给出统一结论
+（三组合计 350 条；全量 `pytest tests` 是 351 条，个别用例不属于任何分组）：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、JUnit 目录解析、自检自身 | 196 |
-| `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 45 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java/C 适配器、插件（含安全边界）、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、JUnit 目录解析、黑盒/白盒验证、环境诊断、仓库卫生门禁、自检自身 | 278 |
+| `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链、flaky 隔离 | 45 |
 | `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 27 |
 
 ```bash
@@ -80,7 +87,7 @@ python scripts/startup_check.py          # 独立脚本（可双击 startup_chec
 * **退出码**：0 通过；3 有用例失败；2 环境不可用（找不到 pytest / 未收集到用例）。
 * **纯 exe 环境**：找不到 pytest 套件或含 pytest 的解释器时，降级为「17 个内置基准
   + 对自身 HTTP 接口探活」，仍覆盖功能与接口两条线，报告里 `mode` 为 `builtin`。
-* **耗时**：全量约 4 分钟（自动化组的引擎/编译基准占大头）；想更快可用
+* **耗时**：全量三组实测约 4 分半（257s，自动化组的引擎/编译基准占大头）；想更快可用
   `--precheck-groups functional,api`（约 1 分钟）。
 
 挂到 Windows 登录启动（可选）：用「任务计划程序」新建登录触发任务，程序填 Python
@@ -119,6 +126,42 @@ metatest allow / deny                    # 登记或撤销对某配置的信任�
 
 完整说明见 [docs/cli.md](docs/cli.md)。
 
+### 示例项目（`examples/`）
+
+每个示例都能直接 `metatest allow && metatest run` 跑通，也是适配器协议的活文档：
+
+| 目录 | 接入方式 | 要点 |
+|------|---------|------|
+| `python_demo` | python 适配器 | AST 变异 + pytest，分层折扣/阶梯运费业务语义 |
+| `c_demo` | c 适配器（CMake） | `metatest-cmake.yaml`，CMake + CTest 链路 |
+| `c_geom` / `c_string_utils` | c 适配器（gcc 直编） | 单命令构建 + `exit_code` 结果格式，最小可复现工程 |
+| `command_demo` | command 适配器 | 任意语言命令级接入：构建/测试命令 + 结果格式即可 |
+| `java_demo` | java 适配器 | Maven 多模块 Surefire 聚合；`frontend/` 是 vitest + 规则化变异，与 Java 同源规则 |
+
+## 参与开发：提交前与发布前检查
+
+仓库自带 `.githooks/pre-commit`，提交前扫**暂存区**（本机绝对路径 / 密钥格式 /
+内部代号 / 误跟踪产物），零第三方依赖：
+
+```bash
+python scripts/install_hooks.py      # 每台机器跑一次；--uninstall 撤销
+```
+
+明确误报时用 `git commit --no-verify` 跳过；CI 侧同样的扫描见 [docs/ci.md](docs/ci.md)。
+扫描器用 `git ls-files` 判断「会公开什么」，**git 不可用时直接报退出码 2（未能判定），
+不会静默退化为遍历磁盘**——否则 `.vscode/`、`*.egg-info/` 会被误判成误跟踪产物。
+内部代号名单走环境变量 `METATEST_SENSITIVE_NAMES` 或仓库根 `.sensitive-names`（不入库）。
+
+本仓库自身的门禁（五条线，缺一条就可能把发布级缺陷漏给用户）：
+
+| 线 | 命令 | 现状 |
+|----|------|------|
+| 单元/接口 | `python -m pytest tests -q` | 351 条（本地 350 通过 + 1 跳过），ubuntu/windows/macos × py3.10–3.13 |
+| 安装冒烟 | `python scripts/smoke_install.py` | 临时 venv 里 `pip install .` → console script → `selftest` → 示例 `run` |
+| 敏感信息 | `python scripts/scan_sensitive.py` | 已跟踪文件的全量扫描，提交前另跑（见上），退出码 2 = 未能判定 |
+| 自身变异 | `metatest run --incremental --allow-commands` | 元测试门禁：用变异检验本仓库测试的有效性 |
+| 行覆盖率 | `pytest --cov=metatest --cov-fail-under=73` | 地板 73%（当前基线约 75%） |
+
 ## 核心概念
 
 ### 变异测试
@@ -141,7 +184,7 @@ metatest allow / deny                    # 登记或撤销对某配置的信任�
 
 | 类型 | 已知答案 |
 |------|---------|
-| py_must_fail / c_must_fail | 测试必失败 → 平台必须判 fail |
+| py_must_fail / c_must_fail / command_must_fail | 测试必失败 → 平台必须判 fail |
 | py_must_pass / c_must_pass / command_must_pass | 测试必通过 → 平台必须判 pass |
 | py_skip / py_all_skipped | 跳过 ≠ 通过 → 必须判 pass_with_skips / all_skipped |
 | py_timeout | 必超时 → 平台必须判 timeout 并终止进程 |
@@ -207,7 +250,8 @@ python scripts/unified_report.py --fail-under 80    # CI 门槛：低于 80% 退
 ```
 metatest/
 ├── precheck.py     # 启动自检：功能/自动化/接口三组调度 + 报告
-├── cli/            # CLI 入口（init/run/selftest/flaky/quality/report/plugins/ci/precheck/ui）
+├── cli/            # CLI 入口（run/verify/doctor/init/allow/deny/python/selftest/flaky/
+│                   #   quality/report/plugins/ci/precheck/ui）
 ├── core/           # 调度引擎、沙箱、缓存、增量筛选、质量分析
 ├── adapters/       # python / c / java / command 适配器 + 插件注册
 ├── mutators/       # python AST、c tree-sitter、java 规则变异器
@@ -218,16 +262,31 @@ metatest/
 ```
 
 > 软件化交付：`metatest ui --desktop` 以原生窗口启动控制台，`python scripts/build_exe.py`
-> 产出 `dist/MetaTest.exe`（PyInstaller 单文件，约 28 MB，无控制台黑框，双击即用）。
+> 产出 `dist/MetaTest.exe`（PyInstaller 单文件，约 29 MB，无控制台黑框，双击即用）。
 > 窗口组件不可用时自动退回浏览器模式；控制台复用 CLI 的全部判定逻辑，不引入第二套语义。
+
+仓库其它部分：
+
+```
+scripts/            # 门禁与交付脚本：scan_sensitive / install_hooks / smoke_install /
+                    #   startup_check / unified_report / build_exe / make_icon / make_og_image
+examples/           # 6 个可跑示例：python / c（CMake、gcc）/ command / java（含 vitest 前端）
+metatest-landing/   # 官网落地页（首页 / 控制台截图 / 文档 / 示例报告，纯静态、含 og-image）
+tests/              # 351 条用例：平台 API、适配器、插件安全、仓库卫生、Web 接口
+docs/               # 用户文档 + 截图
+```
 
 性能设计（PRD 2.2）：增量模式（只评估改动相关变异，文件级 + 函数级）· 并行执行 ·
 每变异体独立沙箱目录 · 超时终止 · 结果缓存（未变更代码直接复用，二次运行秒级完成）。
 
 ## 兼容性
 
-Windows 10/11、Linux、macOS 均可运行（Python 3.10+）。Windows 上已实测
-CLI 全链路、自检 17/17 与打包版 exe。
+Windows 10/11、Linux、macOS 均可运行（Python 3.10+，CI 覆盖 3.10/3.11/3.12/3.13 ×
+ubuntu/windows/macos）。Windows 上已实测 CLI 全链路、自检 17/17、启动自检三组与打包版 exe。
+
+C 变异两个后端：装了 `tree-sitter` 走语法级，没装则自动退回词法级（宏/字符串/注释区域
+零变异体）；显式指定 `--strategy tree_sitter` 又缺依赖时报「请装 `metatest[c]`」而不是裸
+ImportError。
 
 Python 项目里 `test_cmd` 写成 `python -m pytest` 时，MetaTest 会把裸 `python`
 解析成「能 import pytest 的解释器」（多 Python 环境下 PATH 上的 `python` 常常不是装了
@@ -244,6 +303,9 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 - 配置文件被改动（哪怕一行注释）后信任自动失效，需重新确认；
 - 其它情况默认 **拒绝执行命令**（退出码 2），可用 `--allow-commands` 或
   `METATEST_ALLOW_COMMANDS=1`（CI）一次性放行；
+- **插件目录同样受信任约束**：`metatest.yaml` 里的 `plugins.dirs` 会执行任意代码，
+  因此只在配置可信（`commands_allowed`）时加载，否则跳过并告警；符号链接目录不加载，
+  插件里 `sys.exit()` 之类的自杀式写法不会把宿主进程带走；
 - 所有测试命令在独立沙箱目录中执行，不污染工作区，超时后强制终止进程树。
 
 ## 文档
@@ -255,7 +317,7 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 - [黑盒/白盒验证（metatest verify）](docs/verification.md)
 - [适配器协议与插件](docs/adapters.md)
 - [元测试自检](docs/selftest.md)
-- [CI 集成示例](docs/ci.md)
+- [CI 集成与发布门禁](docs/ci.md)
 - [限制与边界](docs/limitations.md)
 - [本地 Web 控制台（软件化交付）](docs/web-console.md)
 - [AI 读取闭环（GitHub MCP + 本地 AST 索引）](docs/mcp-ai-loop.md)
@@ -267,4 +329,5 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 - ✅ M0-M3（本仓库）：Python CLI + Python/C 变异 + 调度/沙箱/缓存 + 报告 + CI 退出码 + 元测试自检 + flaky/弱断言/重复检测 + 插件模板
 - ✅ 软件化：本地 Web 控制台（中英双语 / 明暗主题 / SSE 实时日志）+ 单文件 exe 打包
 - ✅ Java 生产基线：Maven/Gradle 构建、多模块 JUnit XML 聚合、测试筛选与回退、编译失败分流、离线/批处理参数（`examples/java_demo`）
+- ✅ 工程化门禁：pre-commit 暂存区敏感扫描 + 安装冒烟 + 三平台 × py3.10–3.13 矩阵 + 覆盖率地板
 - ⏳ M4：Java/JS/Go 深度语法级变异适配器（Java 待接 tree-sitter-java 与 JaCoCo 测试筛选）、Web 报告服务、LLM 辅助等价变异判定、SaaS 托管（见 PRD 4.3）
