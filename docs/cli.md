@@ -178,8 +178,10 @@ metatest verify [dir] [--mode black|white|both] [--runs N] [--cases PATH]
   Java 项目需自行配置覆盖率采集（如 JaCoCo）：`verification.white_box.coverage.xml`
   指向 surefire/JaCoCo 产物路径，或 `coverage.command` 自定义采集命令——否则报
   「语言 'java' 无内置覆盖率采集」。
-- 变异轮与 `run` 共用同一缓存（键含测试集指纹）：测试集变过就全量重跑，
-  没变则全部命中缓存，变异轮秒级完成。
+- 变异轮与 `run` 的缓存**隔离**：verify 的变异轮显式 `no_cache`（设计意图——
+  白盒校验轮要求真实重跑，不复用任何缓存判定）。`both` 模式每次调用都会
+  完整重跑全部变异体，大项目耗时与一次 `metatest run` 相当；只要变异得分
+  可复用 `run` 的结果时，改用 `--mode black` 或 `--no-mutation` 可大幅提速。
 - 完整语义（含锁定语义）、dataset 消费示例与执行矩阵见 [docs/verification.md](verification.md)。
 
 ## metatest flaky
