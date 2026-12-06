@@ -396,3 +396,42 @@ class TestReportQualityDict:
 
         q = quality_from_dict({})
         assert q.flaky_tests == [] and q.suggestions == [] and q.axes is None
+
+
+class TestJunitDirParse:
+    """回归：parse_junit 必须接受目录路径（2026-12 XaioyaoZisheng 实测踩坑）。
+
+    java 适配器的 junit_path 是 surefire-reports 目录；verify 的轮次二次解析
+    把目录直接传给 parse_junit，Windows 上 ET.parse(目录) 抛 PermissionError，
+    导致测试全过的轮次被误降级为 platform_error。
+    """
+
+    def test_parse_junit_accepts_directory(self, tmp_path):
+        from metatest.junit import parse_junit
+
+        reports = tmp_path / "surefire-reports"
+        reports.mkdir()
+        (reports / "TEST-a.xml").write_text(
+            '<testsuite name="A" tests="3" failures="1" errors="0" skipped="0">'
+            '<testcase name="x" classname="A"><failure message="boom"/></testcase>'
+            "</testsuite>",
+            encoding="utf-8")
+        (reports / "TEST-b.xml").write_text(
+            '<testsuite name="B" tests="2" failures="0" errors="0" skipped="0">'
+            "</testsuite>",
+            encoding="utf-8")
+        (reports / "not-junit.txt").write_text("noise", encoding="utf-8")
+
+        s = parse_junit(reports)
+        assert s.tests == 5 and s.failures == 1  # 两份 XML 汇总
+        assert s.cases and s.cases[0].status == "failed"
+
+    def test_parse_junit_empty_dir_raises_valueerror(self, tmp_path):
+        import pytest as _pytest
+
+        from metatest.junit import parse_junit
+
+        d = tmp_path / "empty-reports"
+        d.mkdir()
+        with _pytest.raises(ValueError):
+            parse_junit(d)

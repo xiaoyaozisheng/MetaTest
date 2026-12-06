@@ -58,7 +58,7 @@ GROUPS = (
                          "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite or "
                          "CacheKey or UnifiedReport or "
                          "BaselineDiagnostics or InitLanguageDetection or "
-                         "CacheIncrementalSave or CompileFailErrorCached or "
+                         "CacheIncrementalSave or CompileFailErrorCached or JunitDirParse or "
                          "ReportQualityDict or RunPositionalDirAndLock"),
             },
             {"files": ["tests/test_precheck.py"], "expr": None},

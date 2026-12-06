@@ -43,8 +43,16 @@ def parse_junit(path) -> JunitSummary:
     """解析 JUnit XML 文件。文件损坏时抛出 ValueError。
 
     计数优先级：根元素聚合属性 → testsuite 属性求和 → 逐用例统计兜底。
+    path 为目录时自动发现其中的 XML 文件（2026-12 XaioyaoZisheng 实测踩坑：
+    java 适配器的 junit_path 是 surefire-reports 目录，Windows 上 ET.parse
+    一个目录抛 PermissionError，导致 verify 全过的轮次被误判 platform_error）。
     """
     p = Path(path)
+    if p.is_dir():
+        files = discover_junit_files([p])
+        if not files:
+            raise ValueError(f"目录中未发现 JUnit XML: {p}")
+        return parse_junit_files(files)
     if not p.exists() or p.stat().st_size == 0:
         raise ValueError(f"JUnit XML 不存在或为空: {p}")
     try:

@@ -49,7 +49,7 @@ python scripts/build_exe.py       # 打包成 dist/MetaTest.exe，双击直接�
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、自检自身 | 194 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、JUnit 目录解析、自检自身 | 196 |
 | `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 45 |
 | `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 27 |
 

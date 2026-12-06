@@ -64,7 +64,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（194）→ **自动化测试**（45）→ **接口测试**（27），个别用例跨组复跑；全量 pytest 265 个用例。
+**功能测试**（196）→ **自动化测试**（45）→ **接口测试**（27），个别用例跨组复跑；全量 pytest 267 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|
@@ -175,6 +175,11 @@ metatest verify [dir] [--mode black|white|both] [--runs N] [--cases PATH]
   其他文件 → `list`（每行一个用例 ID）。精确控制用配置 `verification.cases`。
 - `--target`：源码 glob，同时限定覆盖率与变异范围。
 - 覆盖率 N/A 默认跳过覆盖率门禁并告警；`--require-coverage` 时判门禁失败。
+  Java 项目需自行配置覆盖率采集（如 JaCoCo）：`verification.white_box.coverage.xml`
+  指向 surefire/JaCoCo 产物路径，或 `coverage.command` 自定义采集命令——否则报
+  「语言 'java' 无内置覆盖率采集」。
+- 变异轮与 `run` 共用同一缓存（键含测试集指纹）：测试集变过就全量重跑，
+  没变则全部命中缓存，变异轮秒级完成。
 - 完整语义（含锁定语义）、dataset 消费示例与执行矩阵见 [docs/verification.md](verification.md)。
 
 ## metatest flaky
