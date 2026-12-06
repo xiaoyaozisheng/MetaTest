@@ -113,7 +113,7 @@ register 异常或版本不满足均只告警不中断（测试锁定：tests/te
 | 安全边界 | 无 `X-Metatest-Client` 头的 POST → 403；非法 Host → 403；报告路径穿越 → 400；未信任配置需二次确认 | ✅ tests/test_web.py::TestSecurity |
 | 单文件可执行程序 | `python scripts/build_exe.py` | ✅ `dist/MetaTest.exe`（约 25 MB），`frozen=true` 下静态资源与 17 个基准项目均可用 |
 | 中英双语 / 明暗主题 | 界面切换 + `?lang=en&theme=dark` 深链 | ✅ |
-| 启动自检（功能+自动化+接口） | `metatest precheck` 三组分别执行 | ✅ 196 + 45 + 27 passed（4 例跨组复跑），退出码 0 |
+| 启动自检（功能+自动化+接口） | `metatest precheck` 三组分别执行 | ✅ 196 + 45 + 27 passed（4 例跨组复跑），退出码 0（2026-12-06 复核：278 + 45 + 27，全量 351 条） |
 | Java 生产基线 | `metatest run --config examples/java_demo/metatest.yaml` | ✅ 基线 29 用例（5.7s）；controller/service 两层 12 变异体 12 killed = **100%** |
 | Java 多模块与筛选 | Surefire 多目录递归聚合、`-Dtest=Class#method`、筛选未命中回退全量 | ✅ `tests/test_java_adapter.py::TestJavaProduction`（16 例）；真实 Maven 单方法筛选 1 用例 3.6s |
 | 控制台启动自动自检 | `metatest ui` / `MetaTest.exe` 默认后台执行，顶部横幅展示 | ✅ 横幅通过/失败/运行中三态；`--no-precheck` 可关闭 |
@@ -130,3 +130,6 @@ register 异常或版本不满足均只告警不中断（测试锁定：tests/te
 + Web 控制台 API 25 例 + Java 生产基线 41 例），
 Windows 11 + Python 3.13 实测；`tests/test_testmap.py` 中依赖 pytest-cov 的 3 例在缺少
 该可选依赖时自动跳过。
+
+> 2026-12-06 复核：当前为 **350 passed / 1 skipped**（收集 351 条，新增插件安全、仓库卫生
+> 门禁、控制台编码等用例）；上表数字为 MVP 交付时的原始记录，保留不改。

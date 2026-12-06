@@ -88,7 +88,7 @@ metatest-gate:
 
 ## 发布前检查（开源仓库自用）
 
-给使用方的模板只需 `pip install metatest`；但**仓库自身**的 CI 要跑四条线，缺一条就会
+给使用方的模板只需 `pip install metatest`；但**仓库自身**的 CI 要跑五条线，缺一条就会
 把发布级缺陷漏到用户手里（例如「点目录夹具没进 wheel → pip 用户的 `selftest` 失败」
 就是这么被冒烟测出来的）：
 
