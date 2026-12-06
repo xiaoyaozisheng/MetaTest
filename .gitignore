@@ -12,6 +12,9 @@ dist/
 # MetaTest 运行产物
 .metatest/
 coverage.xml
+.coverage
+.coverage.*
+htmlcov/
 
 # Java 构建产物
 target/
@@ -75,3 +78,6 @@ credentials*
 
 # 本地日志与调试产物
 *.log
+
+# 内部代号名单（含客户/项目名，本身不可公开；由 scripts/scan_sensitive.py 读取）
+.sensitive-names

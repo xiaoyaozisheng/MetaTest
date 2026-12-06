@@ -30,7 +30,7 @@ dependencies = [
 # C 变异引擎：tree-sitter 方案（PRD FR-04：Clang AST / tree-sitter 二选一）
 c = ["tree-sitter>=0.22", "tree-sitter-c>=0.21"]
 desktop = ["pywebview>=5.0"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "pytest-cov>=4.1"]
 full = ["tree-sitter>=0.22", "tree-sitter-c>=0.21", "pywebview>=5.0", "pytest>=8.0"]
 
 [project.scripts]
@@ -45,7 +45,7 @@ metatest-desktop = "metatest.web.desktop:main"
 include = ["metatest*"]
 
 [tool.setuptools.package-data]
-"metatest.metatests" = ["**/*.py", "**/*.yaml", "**/*.c", "**/*.h", "**/CMakeLists.txt", "**/Makefile", "**/*.md", "**/*.sh", "**/*.bat"]
+"metatest.metatests" = ["**/*.py", "**/*.yaml", "**/*.c", "**/*.h", "**/CMakeLists.txt", "**/Makefile", "**/*.md", "**/*.sh", "**/*.bat", "**/.metatest/*.yaml", "**/.metatest/*.json"]
 "metatest.plugins.templates" = ["*.py", "*.md"]
 "metatest.web" = ["static/*"]
 

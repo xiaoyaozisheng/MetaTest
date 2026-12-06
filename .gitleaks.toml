@@ -1,0 +1,22 @@
+# gitleaks 配置（可选增强；仓库默认门禁用 scripts/scan_sensitive.py，零依赖）
+#
+# 本地或 CI 想用行业标准规则时：
+#   gitleaks detect --config .gitleaks.toml --redact --verbose
+#   gitleaks protect --staged --config .gitleaks.toml --redact
+#
+# 说明：本仓库的示例/测试里会出现「刻意构造」的假密钥与假路径（用于验证扫描器本身），
+# 这些路径在 allowlist 中排除，避免误报淹没真实问题。
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "示例与测试夹具中的刻意样例"
+paths = [
+  '''tests/test_repo_hygiene\.py''',
+  '''tests/test_plugin_security\.py''',
+  '''tests/test_platform\.py''',
+  '''scripts/scan_sensitive\.py''',
+  '''docs/screenshots/.*''',
+  '''metatest-landing/.*\.(jpg|png)''',
+]

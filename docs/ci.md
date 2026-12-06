@@ -86,6 +86,33 @@ metatest-gate:
     paths: [.metatest/report/]
 ```
 
+## 发布前检查（开源仓库自用）
+
+给使用方的模板只需 `pip install metatest`；但**仓库自身**的 CI 要跑四条线，缺一条就会
+把发布级缺陷漏到用户手里（例如「点目录夹具没进 wheel → pip 用户的 `selftest` 失败」
+就是这么被冒烟测出来的）：
+
+| 线 | 命令 | 抓什么 |
+|----|------|--------|
+| 单元/接口 | `python -m pytest tests -q`（ubuntu/windows/macos × py3.10–3.13） | 功能、跨平台路径与并发 |
+| 安装冒烟 | `python scripts/smoke_install.py --skip-run` | 打包漏文件、entry point 失效、干净环境 selftest |
+| 敏感信息 | `python scripts/scan_sensitive.py` | 本机路径、密钥格式、内部代号、误跟踪产物 |
+| 自身变异 | `metatest run --incremental --allow-commands` | 测试有效性回归（元测试门禁） |
+| 行覆盖率 | `pytest --cov=metatest --cov-fail-under=73` | 核心模块回归下限（当前基线 75%） |
+
+覆盖率地板值刻意设得保守（基线 75% → 地板 73%），只用来拦「大幅塌方」；核心模块
+现状：`engine` 89%、`sandbox` 85%、`junit` 90%，`mutators/rule_mutator.py` 68% 是
+已知短板，补强它比抬总阈值更有价值。
+
+安装冒烟脚本做的事：新建临时 venv → `pip install .` → `metatest --version`（含 console
+script）→ `metatest selftest` →（默认）复制 `examples/python_demo` 跑一次 `run` 并检查
+报告产出。任何一步失败退出码 1，CI 直接红。
+
+敏感信息扫描只扫 `git ls-files` 的结果（那才是会公开的内容），规则见脚本头注释；
+内部代号名单从环境变量 `METATEST_SENSITIVE_NAMES`（逗号分隔）或仓库根
+`.sensitive-names`（一行一个、已被 `.gitignore` 忽略）读取，名单本身不入库。
+想用行业规则可另跑 `gitleaks detect --config .gitleaks.toml --redact`。
+
 ## 门禁建议
 
 ```yaml
