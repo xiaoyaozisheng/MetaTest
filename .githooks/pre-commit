@@ -1,0 +1,44 @@
+#!/bin/sh
+# MetaTest pre-commit：提交前扫暂存区，拦住本机路径 / 密钥 / 内部代号 / 误跟踪产物。
+#
+# 安装：python scripts/install_hooks.py
+# 临时跳过：git commit --no-verify
+
+set -u
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$root" || exit 0
+
+scanner="$root/scripts/scan_sensitive.py"
+# 钩子目录被别的仓库复用时静默放行，避免无关仓库提交被卡
+[ -f "$scanner" ] || exit 0
+
+py=""
+for cand in python python3 py; do
+    if command -v "$cand" >/dev/null 2>&1; then
+        py=$cand
+        break
+    fi
+done
+if [ -z "$py" ]; then
+    echo "[pre-commit] 未找到 python，跳过敏感信息扫描（安装 Python 后自动生效）" >&2
+    exit 0
+fi
+
+"$py" "$scanner" --staged --root "$root"
+status=$?
+
+if [ "$status" -ne 0 ]; then
+    cat >&2 <<'EOF'
+
+[pre-commit] 提交被拦截：暂存区里有不适合进入公开仓库的内容。
+  · 本机路径：改成示例路径（如 examples/python_demo）或相对路径
+  · 密钥/口令：立即撤销并改用环境变量，且需要重写历史（已提交过就晚了）
+  · 内部代号：写进 .sensitive-names（该文件已 gitignore）
+  · 构建产物：git rm --cached <path> 并补 .gitignore
+  修正后重新 git add 再提交；确认误报可用 git commit --no-verify 跳过。
+EOF
+    exit 1
+fi
+
+exit 0

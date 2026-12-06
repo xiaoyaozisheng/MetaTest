@@ -113,6 +113,21 @@ script）→ `metatest selftest` →（默认）复制 `examples/python_demo` �
 `.sensitive-names`（一行一个、已被 `.gitignore` 忽略）读取，名单本身不入库。
 想用行业规则可另跑 `gitleaks detect --config .gitleaks.toml --redact`。
 
+### 本地 pre-commit 钩子
+
+CI 只能拦住已经推上去的东西；本机路径、密钥这类内容一旦进了历史，就得重写才能清。
+仓库自带 `.githooks/pre-commit`，提交前扫**暂存区内容**（读 index 而非工作区，
+暂存后又把工作区改回干净内容也骗不过）：
+
+```bash
+python scripts/install_hooks.py             # 设 core.hooksPath=.githooks（每台机器跑一次）
+python scripts/install_hooks.py --uninstall # 恢复默认
+```
+
+钩子零第三方依赖，`--staged` 复用同一个扫描器；机器上没有 Python 时只告警不拦提交，
+明确判断为误报时可用 `git commit --no-verify` 跳过。`.gitattributes` 已把
+`.githooks/*` 与 `*.sh` 固定为 LF——CRLF 会让 `#!/bin/sh\r` 无法执行。
+
 ## 门禁建议
 
 ```yaml

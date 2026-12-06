@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -140,3 +142,95 @@ class TestPackagedFixtureData:
         fixture = (ROOT / "metatest" / "metatests" / "py_equivalent_manual"
                    / ".metatest" / "equivalents.yaml")
         assert fixture.exists(), "等价变异基准缺少 .metatest/equivalents.yaml"
+
+
+def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args], cwd=str(repo), capture_output=True, text=True, check=check,
+    )
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "hook@example.com")
+    _git(repo, "config", "user.name", "hook test")
+    _git(repo, "config", "commit.gpgsign", "false")
+    return repo
+
+
+class TestStagedScan:
+    """pre-commit 必须看 index，而不是工作区——否则改回干净内容就能绕过。"""
+
+    def test_staged_personal_path_blocks(self, git_repo):
+        (git_repo / "notes.md").write_text("home: C:/Users/bob/Desktop/x\n", encoding="utf-8")
+        _git(git_repo, "add", "notes.md")
+        report = scanner.scan_staged(git_repo)
+        assert not report["ok"]
+        assert [f["rule"] for f in report["fails"]] == ["personal-path"]
+
+    def test_index_wins_over_working_tree(self, git_repo):
+        notes = git_repo / "notes.md"
+        notes.write_text("home: C:/Users/bob/Desktop/x\n", encoding="utf-8")
+        _git(git_repo, "add", "notes.md")
+        notes.write_text("home: examples/python_demo\n", encoding="utf-8")  # 只改工作区
+        assert not scanner.scan_staged(git_repo)["ok"], "暂存区内容仍含本机路径，必须拦住"
+
+    def test_clean_index_passes(self, git_repo):
+        (git_repo / "notes.md").write_text("home: examples/python_demo\n", encoding="utf-8")
+        _git(git_repo, "add", "notes.md")
+        report = scanner.scan_staged(git_repo)
+        assert report["ok"] and report["scanned"] == 1
+
+    def test_staged_junk_and_secret(self, git_repo):
+        junk = git_repo / "node_modules" / "pkg" / "a.js"
+        junk.parent.mkdir(parents=True)
+        junk.write_text("x\n", encoding="utf-8")
+        (git_repo / "conf.py").write_text("token = 'ghp_" + "A" * 24 + "'\n", encoding="utf-8")
+        _git(git_repo, "add", ".")
+        rules = {f["rule"] for f in scanner.scan_staged(git_repo)["fails"]}
+        assert rules == {"tracked-junk", "secret"}
+
+    def test_deleted_files_are_not_scanned(self, git_repo):
+        (git_repo / "keep.txt").write_text("clean\n", encoding="utf-8")
+        _git(git_repo, "add", "keep.txt")
+        _git(git_repo, "commit", "-q", "-m", "init")
+        (git_repo / "keep.txt").unlink()
+        _git(git_repo, "add", "-A")
+        report = scanner.scan_staged(git_repo)
+        assert report["ok"] and report["scanned"] == 0
+
+
+class TestPreCommitHook:
+    def test_hook_scans_staged(self):
+        text = (ROOT / ".githooks" / "pre-commit").read_text(encoding="utf-8")
+        assert text.startswith("#!/bin/sh")
+        assert "scan_sensitive.py" in text and "--staged" in text
+        assert "--root" in text
+
+    def test_hook_is_tracked_executable(self):
+        out = _git(ROOT, "ls-files", "-s", ".githooks/pre-commit").stdout.strip()
+        assert out, "钩子未入库：git add .githooks/pre-commit"
+        assert out.startswith("100755"), f"钩子缺少可执行位：{out}"
+
+    def test_installer_wires_and_blocks_bad_commit(self, git_repo):
+        """端到端：装钩子 → 暂存含本机路径的文件 → git commit 必须失败。"""
+        shutil.copytree(ROOT / "scripts", git_repo / "scripts")
+        shutil.copytree(ROOT / ".githooks", git_repo / ".githooks")
+        install = subprocess.run(
+            [sys.executable, str(git_repo / "scripts" / "install_hooks.py")],
+            cwd=str(git_repo), capture_output=True, text=True, check=True,
+        )
+        assert "已启用" in install.stdout
+        assert _git(git_repo, "config", "core.hooksPath").stdout.strip() == ".githooks"
+
+        (git_repo / "notes.md").write_text("home: C:/Users/bob/Desktop/x\n", encoding="utf-8")
+        _git(git_repo, "add", "notes.md")
+        blocked = _git(git_repo, "commit", "-m", "bad", check=False)
+        assert blocked.returncode != 0
+        assert "提交被拦截" in blocked.stderr + blocked.stdout
+
+        bypass = _git(git_repo, "commit", "--no-verify", "-m", "bad", check=False)
+        assert bypass.returncode == 0, bypass.stderr

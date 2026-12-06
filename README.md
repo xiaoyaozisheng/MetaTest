@@ -23,6 +23,17 @@ metatest run                # 变异测试 + 报告（.metatest/report/report.ht
 echo $?
 ```
 
+### 参与开发：提交前检查
+
+仓库自带 `.githooks/pre-commit`，提交前扫**暂存区**（本机绝对路径 / 密钥格式 /
+内部代号 / 误跟踪产物），零第三方依赖：
+
+```bash
+python scripts/install_hooks.py      # 每台机器跑一次；--uninstall 撤销
+```
+
+明确误报时用 `git commit --no-verify` 跳过；CI 侧同样的扫描见 [docs/ci.md](docs/ci.md)。
+
 ### 图形界面：桌面窗口版
 
 不想记命令时，用桌面窗口完成同样的评估（与 CLI 共用同一引擎与判定语义）。

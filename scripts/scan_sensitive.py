@@ -23,11 +23,14 @@ big-file         WARN    单个已跟踪文件 > 1 MiB
 产物与超大文件检查照旧。
 
 用法：
-    python scripts/scan_sensitive.py            # 扫仓库，有 FAIL 退出码 1
+    python scripts/scan_sensitive.py            # 扫仓库（已跟踪文件），有 FAIL 退出码 1
+    python scripts/scan_sensitive.py --staged   # 只扫暂存区内容（pre-commit 钩子用）
     python scripts/scan_sensitive.py --json     # 机器可读
     python scripts/scan_sensitive.py --all      # 连未跟踪文件一起扫（自查用）
 
 CI 里直接 ``python scripts/scan_sensitive.py`` 即可，无需安装任何东西。
+``--staged`` 读的是 ``git ls-files -s`` 里的 blob，不是磁盘文件——暂存后又改回干净
+内容也骗不过它，这是 pre-commit 场景必须的行为。
 """
 
 from __future__ import annotations
@@ -113,14 +116,6 @@ def _iter_all(root: Path) -> list[Path]:
     return [p for p in root.rglob("*") if p.is_file() and skip.isdisjoint(p.parts)]
 
 
-def _is_binary(path: Path) -> bool:
-    try:
-        with path.open("rb") as fh:
-            return b"\0" in fh.read(2048)
-    except OSError:
-        return True
-
-
 def internal_names(root: Path) -> list[str]:
     """内部代号名单：环境变量优先，其次仓库根 .sensitive-names（不入库）。"""
     raw = os.environ.get("METATEST_SENSITIVE_NAMES", "")
@@ -165,32 +160,38 @@ def scan_text(path: str, text: str, names: list[str] | None = None) -> list[dict
     return findings
 
 
-def scan_path(path: Path, root: Path, names: list[str] | None = None) -> list[dict]:
-    rel = path.relative_to(root).as_posix()
+def scan_blob(rel: str, data: bytes, names: list[str] | None = None) -> list[dict]:
+    """对一份文件内容做全部规则检查（纯函数，不依赖磁盘）。
+
+    ``rel`` 用 POSIX 分隔符，路径类规则（产物、放行名单）都基于它判断。
+    """
     findings = []
-    if any(part in rel for part in JUNK_PARTS) or rel.endswith(JUNK_SUFFIXES) or path.name in JUNK_NAMES:
+    if any(part in rel for part in JUNK_PARTS) or rel.endswith(JUNK_SUFFIXES) \
+            or rel.rsplit("/", 1)[-1] in JUNK_NAMES:
         findings.append({
             "rule": "tracked-junk", "level": "FAIL", "path": rel, "line": 0,
             "detail": "构建/本地产物不应入库（检查 .gitignore 与 git rm --cached）",
         })
-    try:
-        size = path.stat().st_size
-    except OSError:
-        return findings
-    if size > BIG_FILE_BYTES:
+    if len(data) > BIG_FILE_BYTES:
         findings.append({
             "rule": "big-file", "level": "WARN", "path": rel, "line": 0,
-            "detail": f"{size / 1024 / 1024:.1f} MiB，考虑移到 release 资产",
+            "detail": f"{len(data) / 1024 / 1024:.1f} MiB，考虑移到 release 资产",
         })
     if rel in TEXT_SCAN_ALLOWLIST:
         return findings
-    if not _is_binary(path):
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return findings
-        findings.extend(scan_text(rel, text, names))
+    if b"\0" in data[:2048]:  # 二进制不做文本规则（压缩数据里偶发命中无意义）
+        return findings
+    findings.extend(scan_text(rel, data.decode("utf-8", "replace"), names))
     return findings
+
+
+def scan_path(path: Path, root: Path, names: list[str] | None = None) -> list[dict]:
+    rel = path.relative_to(root).as_posix()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return []
+    return scan_blob(rel, data, names)
 
 
 def scan(root: Path, include_untracked: bool = False) -> dict:
@@ -214,24 +215,81 @@ def scan(root: Path, include_untracked: bool = False) -> dict:
     }
 
 
+def _git(root: Path, *args: str) -> bytes:
+    return subprocess.run(
+        ["git", *args], cwd=str(root), capture_output=True, check=True,
+    ).stdout
+
+
+def _staged_blobs(root: Path) -> list[tuple[str, bytes]]:
+    """取暂存区里即将提交的文件内容（blob），而非磁盘上的工作副本。
+
+    只看新增/复制/修改/重命名（ACMR）；删除项无需扫描。submodule（160000）跳过。
+    """
+    changed = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+    wanted = {p for p in changed.decode("utf-8", "replace").split("\0") if p}
+    if not wanted:
+        return []
+    out = []
+    for entry in _git(root, "ls-files", "-s", "-z").split(b"\0"):
+        if not entry:
+            continue
+        meta, _, raw_path = entry.partition(b"\t")
+        parts = meta.split()
+        if len(parts) < 3:
+            continue
+        mode, oid, stage = parts[0], parts[1], parts[2]
+        rel = raw_path.decode("utf-8", "replace")
+        if rel not in wanted or stage != b"0" or mode == b"160000":
+            continue
+        out.append((rel, _git(root, "cat-file", "blob", oid.decode())))
+    return out
+
+
+def scan_staged(root: Path) -> dict:
+    """只扫暂存区内容——pre-commit 钩子的入口。"""
+    names = internal_names(root)
+    blobs = _staged_blobs(root)
+    findings: list[dict] = []
+    for rel, data in blobs:
+        findings.extend(scan_blob(rel, data, names))
+    fails = [f for f in findings if f["level"] == "FAIL"]
+    warns = [f for f in findings if f["level"] == "WARN"]
+    return {
+        "ok": not fails,
+        "scanned": len(blobs),
+        "files": [rel for rel, _ in blobs],
+        "names": names,
+        "fails": fails,
+        "warns": warns,
+        "findings": findings,
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="公开仓库敏感信息扫描")
     ap.add_argument("--root", default=".", help="仓库根（默认当前目录）")
     ap.add_argument("--all", action="store_true", help="连未跟踪文件一起扫（自查用）")
+    ap.add_argument("--staged", action="store_true",
+                    help="只扫暂存区内容（pre-commit 钩子用，读 index 而非工作区）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--limit", type=int, default=50, help="最多打印多少条")
     args = ap.parse_args(argv)
 
     root = Path(args.root).resolve()
-    report = scan(root, include_untracked=args.all)
+    try:
+        report = scan_staged(root) if args.staged else scan(root, include_untracked=args.all)
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"[scan] 读取 git 索引失败：{e}", file=sys.stderr)
+        return 2
     if args.json:
         payload = {k: v for k, v in report.items() if k != "files"}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if report["ok"] else 1
 
+    scope = "暂存区" if args.staged else ("含未跟踪" if args.all else "仅已跟踪")
     print(f"[scan] 根目录 {root}")
-    print(f"[scan] 已扫描 {report['scanned']} 个文件"
-          f"{'（含未跟踪）' if args.all else '（仅已跟踪）'}"
+    print(f"[scan] 已扫描 {report['scanned']} 个文件（{scope}）"
           f" · 内部代号名单 {len(report['names'])} 项")
     for f in report["findings"][: args.limit]:
         loc = f"{f['path']}:{f['line']}" if f["line"] else f["path"]
