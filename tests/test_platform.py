@@ -1429,3 +1429,15 @@ class TestRunPositionalDirAndLock:
             holder.wait(timeout=10)
 
 
+
+    def test_quality_accepts_positional_dir(self, tmp_path):
+        # 2026-12 XaioyaoZisheng 实测：run/verify 有位置目录后，用户对 quality/flaky
+        # 会敲同样形态；旧版还暴露 --project-root 不影响配置解析（锚定 CWD）的缺陷。
+        proj = self._make_sub_project(tmp_path)
+        proc = self._run_cli(["quality", "proj"], tmp_path)
+        assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-500:]
+        assert "弱断言" in proc.stdout
+        # 单独给 --project-root 也必须能解析到目录内配置
+        proc2 = self._run_cli(["quality", "--project-root", "proj"], tmp_path)
+        assert proc2.returncode == 0, proc2.stdout[-1500:]
+        assert "配置文件不存在" not in proc2.stdout

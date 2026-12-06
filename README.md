@@ -23,18 +23,21 @@ metatest run                # 变异测试 + 报告（.metatest/report/report.ht
 echo $?
 ```
 
-### 图形界面：本地控制台
+### 图形界面：桌面窗口版
 
-不想记命令时，用浏览器界面完成同样的评估（与 CLI 共用同一引擎与判定语义）：
+不想记命令时，用桌面窗口完成同样的评估（与 CLI 共用同一引擎与判定语义）。
+窗口只访问本机 `127.0.0.1` 服务，关闭窗口即退出：
 
 ```bash
-metatest ui                # 自动开浏览器，默认 http://127.0.0.1:8777
-metatest ui --project examples/python_demo
-python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即用）
+pip install -e ".[desktop]"       # 桌面窗口依赖（pywebview）
+metatest ui --desktop             # 原生窗口打开控制台
+metatest ui --project examples/python_demo   # 浏览器模式（原行为）
+python scripts/build_exe.py       # 打包成 dist/MetaTest.exe，双击直接弹窗口
 ```
 
-界面含五个页面：**概览**（得分环 / 状态分布 / 文件得分 / 报告下载）、**变异评估**
-（选项 + 实时日志 + 变异体明细筛选）、**质量分析**（flaky / 弱断言 / 重复 / 三轴评分）、
+界面含六个页面：**概览**（得分环 / 状态分布 / 文件得分 / 报告下载）、**变异评估**
+（选项 + 实时日志 + 变异体明细筛选）、**黑盒/白盒验证**（`metatest verify` 的界面入口：
+用例级通过率 / 覆盖率 / 变异 / 门禁）、**质量分析**（flaky / 弱断言 / 重复 / 三轴评分）、
 **元测试自检**（17 个基准逐项结论）、**项目设置**（init / 信任登记 / 配置在线编辑）。
 中英双语、明暗主题、纯离线静态资源。详见 [docs/web-console.md](docs/web-console.md)。
 
@@ -42,13 +45,13 @@ python scripts/build_exe.py   # 打包成单文件 dist/MetaTest.exe（双击即
 
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
-`metatest precheck` 把仓库自带的 212 个用例按关注点分成三组跑完，并给出统一结论：
+`metatest precheck` 把仓库自带的用例按关注点分成三组跑完，并给出统一结论：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、JS/TS 仓库识别、run 并发锁与进度、自检自身 | 143 |
-| `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 44 |
-| `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 25 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java 适配器、插件、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、自检自身 | 194 |
+| `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链 | 45 |
+| `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 27 |
 
 ```bash
 metatest precheck                        # 三组全跑，失败时打印对应分组输出尾部
@@ -88,13 +91,14 @@ python scripts/startup_check.py          # 独立脚本（可双击 startup_chec
 metatest init [dir]                      # 生成 metatest.yaml（探测语言 + 推断布局 + 登记信任）
 metatest run [--incremental --diff-ref main]   # 全量 / 增量变异评估
 metatest run --test-selection            # 测试关联筛选：只跑覆盖变异行的测试（仅 Python/pytest）
+metatest verify                          # 黑盒/白盒验证：用例级 pass/fail + 覆盖率 + 变异（--mode/--runs/--cases/--target）
 metatest selftest [--list]               # 元测试自检
 metatest flaky --runs 3 --isolate        # flaky 检测 + 隔离分类（孤立 flaky vs 顺序依赖）
 metatest quality [--strict]              # 弱断言 / 重复测试 / flaky 分析
 metatest report --results results.json --format html --out report.html
 metatest ci github                       # 输出官方 GitHub Actions 模板
 metatest ci gitlab                       # 输出官方 GitLab CI 模板
-metatest ui [--project DIR --port N]     # 启动本地 Web 控制台（浏览器界面）
+metatest ui [--desktop --project DIR]    # 启动本地控制台（桌面窗口 / 浏览器）
 metatest precheck [--groups ...]         # 启动自检：功能 + 自动化 + 接口测试
 metatest plugins template                # 导出插件模板（新增变异算子/适配器）
 metatest allow / deny                    # 登记或撤销对某配置的信任（用户级存储）
@@ -200,9 +204,9 @@ metatest/
 └── web/            # 本地 Web 控制台：HTTP API + SSE 日志 + 前端静态资源
 ```
 
-> 软件化交付：`metatest ui` 启动本地控制台，`python scripts/build_exe.py` 产出
-> `dist/MetaTest.exe`（PyInstaller 单文件，约 25 MB）。控制台复用 CLI 的全部判定逻辑，
-> 不引入第二套语义。
+> 软件化交付：`metatest ui --desktop` 以原生窗口启动控制台，`python scripts/build_exe.py`
+> 产出 `dist/MetaTest.exe`（PyInstaller 单文件，约 28 MB，无控制台黑框，双击即用）。
+> 窗口组件不可用时自动退回浏览器模式；控制台复用 CLI 的全部判定逻辑，不引入第二套语义。
 
 性能设计（PRD 2.2）：增量模式（只评估改动相关变异，文件级 + 函数级）· 并行执行 ·
 每变异体独立沙箱目录 · 超时终止 · 结果缓存（未变更代码直接复用，二次运行秒级完成）。
@@ -234,6 +238,7 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 - [验收记录](docs/acceptance.md)（对照 PRD 第 11 节逐项验证）
 - [配置说明](docs/configuration.md)
 - [CLI 说明](docs/cli.md)
+- [黑盒/白盒验证（metatest verify）](docs/verification.md)
 - [适配器协议与插件](docs/adapters.md)
 - [元测试自检](docs/selftest.md)
 - [CI 集成示例](docs/ci.md)

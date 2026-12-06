@@ -30,6 +30,7 @@ from metatest.config import (
 from metatest.errors import ConfigError, MetaTestError
 from metatest.exitcodes import EXIT_GATE, EXIT_OK, EXIT_PLATFORM, EXIT_SELFTEST
 from metatest.report import write_reports
+from metatest.models import quality_from_dict
 from metatest.report.json_report import analysis_from_dict
 
 log = logging.getLogger("metatest")
@@ -176,15 +177,8 @@ class _RunLock:
 
 
 def cmd_run(args, out: Output) -> int:
-    # 位置目录参数：metatest run backend ≙ --config backend/metatest.yaml --project-root backend
-    if getattr(args, "dir", None) and not args.config:
-        d = Path(args.dir)
-        if not d.is_dir():
-            out.important(f"[run] 目录不存在: {d}")
-            return EXIT_PLATFORM
-        args.config = d / CONFIG_FILE_NAME
-        if not args.project_root:
-            args.project_root = d
+    if not _apply_dir_arg(args, out, "run"):
+        return EXIT_PLATFORM
     cfg = load_config(args.config, project_root=args.project_root)
     root = cfg.resolve_root()
     lock = _RunLock(root)
@@ -319,6 +313,117 @@ def cmd_run(args, out: Output) -> int:
 
 
 # ---------------------------------------------------------------------------
+# metatest verify（黑盒 / 白盒验证）
+# ---------------------------------------------------------------------------
+
+
+def _apply_verify_overrides(cfg, args, out: Output) -> None:
+    """CLI 选项覆盖配置（锁定语义：--mode/--runs/--no-mutation 等优先）。"""
+    v = cfg.verification
+    if args.mode:
+        v.mode = args.mode
+    if args.runs:
+        v.runs = max(1, args.runs)
+    if args.no_mutation:
+        v.mutation.enabled = False
+    if args.reuse_sandbox:
+        v.sandbox_per_run = False
+    if args.min_line is not None:
+        v.coverage.min_line = args.min_line
+    if args.min_branch is not None:
+        v.coverage.min_branch = args.min_branch
+    if args.require_coverage:
+        v.coverage.require_coverage = True
+    if args.target:
+        v.target.code = [t.strip() for t in args.target.split(",") if t.strip()]
+    if args.runtime:
+        v.target.runtime = args.runtime
+    if args.cases:
+        _apply_cases_override(cfg, args.cases, out)
+
+
+def _apply_cases_override(cfg, cases: str, out: Output) -> None:
+    """--cases 智能映射：目录→dir；.yaml/.yml/.json→dataset；其余文件→list。
+
+    需要更细的控制（如同时多个目录）时请用 metatest.yaml 的 verification.cases。
+    """
+    from metatest.config import VERIFY_CASE_SOURCES
+
+    v = cfg.verification
+    p = Path(cases)
+    root = cfg.resolve_root()
+    probe = p if p.is_absolute() else root / p
+    if not p.suffix:
+        source = "dir"
+    elif p.suffix.lower() in (".yaml", ".yml", ".json"):
+        source = "dataset"
+    else:
+        source = "list"
+    if source not in VERIFY_CASE_SOURCES:  # pragma: no cover
+        return
+    v.cases.source = source
+    if source in ("dir", "file"):
+        v.cases.paths = [cases]
+    elif source == "list":
+        v.cases.ids_file = cases
+    else:
+        v.cases.dataset = cases
+    out(f"[verify] 用例来源覆盖: --cases {cases} → source={source}")
+
+
+def cmd_verify(args, out: Output) -> int:
+    from metatest.core.verification import exit_code_for, run_verification
+    from metatest.report.verify_report import terminal_summary, write_verify_reports
+
+    # 位置目录参数：metatest verify backend ≙ --config backend/metatest.yaml --project-root backend
+    if not _apply_dir_arg(args, out, "verify"):
+        return EXIT_PLATFORM
+    cfg = load_config(args.config, project_root=args.project_root)
+    root = cfg.resolve_root()
+    lock = _RunLock(root)
+    if not lock.acquire(out, force=getattr(args, "force", False)):
+        return EXIT_PLATFORM
+    atexit.register(lock.release)
+    _apply_verify_overrides(cfg, args, out)
+    if not commands_allowed(cfg, args.allow_commands):
+        out.important(
+            "安全保护：metatest.yaml 中的命令默认不执行（信任不来自仓库内容）。\n"
+            f"  确认 {cfg.config_path} 中的 build_cmd/test_cmd 可信后：\n"
+            "    metatest allow                      # 登记信任\n"
+            "    metatest verify --allow-commands    # 或本次一次性放行\n"
+            "    METATEST_ALLOW_COMMANDS=1           # 或 CI 中显式允许"
+        )
+        return EXIT_PLATFORM
+
+    from metatest.plugins import load_plugins
+
+    load_plugins(cfg, extra_dirs=args.plugin_dir or [])
+
+    adapter = create_adapter(cfg, root)
+    adapter.prepare()
+
+    out(f"[init] 项目 {cfg.name}（{cfg.language}）· verify 模式 {cfg.verification.mode}")
+    try:
+        result = run_verification(root, cfg, adapter, out=out,
+                                  mode=cfg.verification.mode, runs=cfg.verification.runs,
+                                  no_mutation=args.no_mutation)
+    except MetaTestError as e:
+        out.important(f"[error] {e}")
+        return EXIT_PLATFORM
+
+    # 报告（独立 schema metatest/verify@1，不影响 metatest run 的 results.json）
+    output_dir = Path(args.output_dir) if args.output_dir else root / ".metatest" / "verify"
+    formats = tuple(args.formats.split(",")) if args.formats else ("json", "html")
+    paths = write_verify_reports(result, output_dir, formats=formats)
+
+    for line in terminal_summary(result):
+        out.important(line)
+    for p in sorted(paths.values()):
+        out.important(f"报告: {p}")
+    return exit_code_for(result)
+
+
+# ---------------------------------------------------------------------------
 # metatest selftest
 # ---------------------------------------------------------------------------
 
@@ -368,7 +473,27 @@ def cmd_selftest(args, out: Output) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _apply_dir_arg(args, out: Output, cmd: str) -> bool:
+    """位置目录参数：metatest <cmd> backend ≙ --config backend/metatest.yaml --project-root backend。
+
+    2026-12 XaioyaoZisheng 实测：run/verify 有了位置目录后，用户对 flaky/quality
+    会自然敲同样的形态；且 --project-root 单独给 quality 用时配置解析仍锚定 CWD，
+    报「配置文件不存在」——必须把 config 一并指向目录。
+    """
+    if getattr(args, "dir", None) and not args.config:
+        d = Path(args.dir)
+        if not d.is_dir():
+            out.important(f"[{cmd}] 目录不存在: {d}")
+            return False
+        args.config = d / CONFIG_FILE_NAME
+        if not args.project_root:
+            args.project_root = d
+    return True
+
+
 def _load_for_quality(args, out):
+    if not _apply_dir_arg(args, out, "quality"):
+        return None, None
     cfg = load_config(args.config, project_root=args.project_root)
     if not commands_allowed(cfg, False):
         raise ConfigError("不可信配置：使用 metatest init 生成配置或设置 METATEST_ALLOW_COMMANDS=1")
@@ -384,6 +509,8 @@ def cmd_flaky(args, out: Output) -> int:
     from metatest.core.quality import detect_flaky
 
     cfg, adapter = _load_for_quality(args, out)
+    if cfg is None:
+        return EXIT_PLATFORM
     runs = args.runs or cfg.flaky.runs
     out(f"[flaky] 重复运行 {runs} 次: {cfg.test_cmd}")
     flaky = detect_flaky(cfg, cfg.resolve_root(), adapter, runs=runs, progress=out,
@@ -402,6 +529,8 @@ def cmd_quality(args, out: Output) -> int:
     from metatest.core.quality import build_quality_report
 
     cfg, adapter = _load_for_quality(args, out)
+    if cfg is None:
+        return EXIT_PLATFORM
     quality = build_quality_report(
         cfg, cfg.resolve_root(), adapter=adapter, analysis=None,
         run_flaky=args.flaky or cfg.flaky.enabled, progress=out,
@@ -430,7 +559,7 @@ def cmd_quality(args, out: Output) -> int:
 def cmd_report(args, out: Output) -> int:
     doc = json.loads(Path(args.results).read_text(encoding="utf-8"))
     analysis = analysis_from_dict(doc)
-    quality = doc.get("quality")
+    quality = quality_from_dict(doc.get("quality"))
     gate = doc.get("gate") if isinstance(doc.get("gate"), dict) else None
     out_path = Path(args.out)
     if out_path.suffix.lower() in (".html", ".xml"):
@@ -898,6 +1027,13 @@ def cmd_precheck(args, out: Output) -> int:
 
 
 def cmd_ui(args, out: Output) -> int:
+    precheck = "off" if args.no_precheck else args.precheck
+    if getattr(args, "desktop", False):
+        from metatest.web.desktop import launch
+
+        return launch(host=args.host, port=args.port, project=args.project,
+                      precheck=precheck, precheck_groups=args.precheck_groups)
+
     from metatest.web.launcher import _free_port, init_console
     from metatest.web.server import serve
 
@@ -909,7 +1045,7 @@ def cmd_ui(args, out: Output) -> int:
         open_browser=not args.no_browser,
         project=args.project,
         out=out.important,
-        precheck="off" if args.no_precheck else args.precheck,
+        precheck=precheck,
         precheck_groups=args.precheck_groups,
     )
 
@@ -966,6 +1102,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--equivalents", default=None, help="等价变异标记文件（默认 .metatest/equivalents.yaml）")
     p.set_defaults(func=cmd_run)
 
+    p = sub.add_parser("verify", parents=[qv],
+                       help="黑盒/白盒验证：运行用例集，输出成功/失败/覆盖率/变异得分（metatest verify --help）")
+    common(p)
+    p.add_argument("dir", nargs="?", default=None,
+                   help="项目目录（含 metatest.yaml）；等价于 --config <dir>/metatest.yaml --project-root <dir>")
+    p.add_argument("--mode", default=None, choices=["black", "white", "both"],
+                   help="验证模式（覆盖配置）: black=外部行为验证 / white=覆盖率+变异 / both=共享 N 轮执行")
+    p.add_argument("--runs", type=int, default=None, help="每模式重复执行轮数（覆盖配置，默认 1）")
+    p.add_argument("--cases", default=None,
+                   help="用例来源覆盖: 目录→dir / .yaml|.json→dataset / 其他文件→list（每行一个用例 ID）；"
+                        "不传则用配置 verification.cases（默认 suite 全量）")
+    p.add_argument("--target", default=None, help="测试对象（源码 glob，逗号分隔）同时限定覆盖率与变异范围")
+    p.add_argument("--runtime", default=None, help="被测服务地址/命令（注入 METATEST_TARGET 环境变量）")
+    p.add_argument("--no-mutation", action="store_true", help="跳过变异校验（白盒仅采集覆盖率）")
+    p.add_argument("--min-line", type=float, default=None, help="行覆盖率门禁阈值 0-100（覆盖配置）")
+    p.add_argument("--min-branch", type=float, default=None, help="分支覆盖率门禁阈值 0-100（覆盖配置）")
+    p.add_argument("--require-coverage", action="store_true",
+                   help="覆盖率 N/A 时判门禁失败（默认跳过覆盖率门禁并告警）")
+    p.add_argument("--reuse-sandbox", action="store_true",
+                   help="N 轮复用同一沙箱目录（默认 sandbox_per_run=true 每轮独立）")
+    p.add_argument("--output-dir", default=None, help="报告输出目录（默认 .metatest/verify）")
+    p.add_argument("--formats", default=None, help="报告格式，逗号分隔: json,html")
+    p.add_argument("--force", action="store_true", help="忽略 run.lock 并发锁")
+    p.add_argument("--allow-commands", action="store_true", help="允许执行配置中的命令（安全边界）")
+    p.set_defaults(func=cmd_verify)
+
     p = sub.add_parser("selftest", parents=[qv], help="元测试自检：运行已知答案基准项目，验证平台判断正确性")
     p.add_argument("--list", action="store_true", help="列出基准项目")
     p.add_argument("--case", action="append", default=[], help="只运行指定 case（可多次）")
@@ -975,6 +1137,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("flaky", parents=[qv], help="flaky 检测：重复运行测试统计不稳定率")
     common(p)
+    p.add_argument("dir", nargs="?", default=None,
+                   help="项目目录（含 metatest.yaml）；等价于 --config <dir>/metatest.yaml --project-root <dir>")
     p.add_argument("--runs", type=int, default=None, help="重复运行次数（默认配置值 3）")
     p.add_argument("--isolate", action="store_true",
                    help="对 flaky 测试单独复跑分类（isolated_flaky / order_dependent）")
@@ -982,6 +1146,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("quality", parents=[qv], help="测试质量分析：弱断言 / 重复测试 / flaky")
     common(p)
+    p.add_argument("dir", nargs="?", default=None,
+                   help="项目目录（含 metatest.yaml）；等价于 --config <dir>/metatest.yaml --project-root <dir>")
     p.add_argument("--flaky", action="store_true", help="包含 flaky 检测")
     p.add_argument("--json", default=None, help="输出 JSON 路径")
     p.add_argument("--strict", action="store_true", help="发现问题时退出码 1")
@@ -1048,6 +1214,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--precheck-groups", default=None,
                    help="启动自检只跑部分分组（如 functional,api）")
     p.add_argument("--no-precheck", action="store_true", help="等同于 --precheck off")
+    p.add_argument("--desktop", action="store_true",
+                   help="以原生桌面窗口打开（需要 pywebview；不打开浏览器）")
     p.set_defaults(func=cmd_ui)
 
     return parser

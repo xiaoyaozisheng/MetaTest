@@ -14,6 +14,18 @@ from metatest.models import Mutant, MutantStatus
 _CACHE_VERSION = 2  # v2：键加入测试集指纹（只改测试的变更不再复用旧判定）
 _CACHEABLE = {MutantStatus.KILLED, MutantStatus.SURVIVED, MutantStatus.TIMEOUT}
 
+# 编译失败标记（java_adapter 附加在 ERROR 消息里的强特征）。
+# 编译失败是确定性结果——变异体本身无效，重跑必然同样失败，
+# 缓存它避免每次重跑都白白重编译（实测 287 体里 6 个编译失败每次浪费约 1 分钟）。
+# 其余 ERROR（沙箱/环境类瞬态失败）依然不缓存。
+_COMPILE_FAIL_MARKER = "编译失败"
+
+
+def _is_cacheable(mutant) -> bool:
+    if mutant.status in _CACHEABLE:
+        return True
+    return mutant.status == MutantStatus.ERROR and _COMPILE_FAIL_MARKER in (mutant.message or "")
+
 
 class ResultCache:
     """JSON 文件缓存，键为变异体与代码内容的复合哈希。"""
@@ -67,12 +79,14 @@ class ResultCache:
             status = MutantStatus(entry["status"])
         except (KeyError, ValueError):
             return None
-        if status not in _CACHEABLE:
+        if status not in _CACHEABLE and not (
+            status == MutantStatus.ERROR and _COMPILE_FAIL_MARKER in (entry.get("message") or "")
+        ):
             return None
         return entry
 
     def put(self, key: str, mutant: Mutant) -> None:
-        if not self.enabled or mutant.status not in _CACHEABLE:
+        if not self.enabled or not _is_cacheable(mutant):
             return
         self._data.setdefault("entries", {})[key] = {
             "status": mutant.status.value,

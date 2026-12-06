@@ -246,3 +246,153 @@ class TestCacheIncrementalSave:
         t.join(timeout=60)
         assert seen_mid_run, "run 结束前缓存文件从未落盘"
         assert "result" in box
+
+
+class TestCompileFailErrorCached:
+    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 XaioyaoZisheng 实测）。
+
+    287 体里 6 个编译失败变异体每次重跑都重新执行（约 1 分钟浪费），
+    因为 _CACHEABLE 不含 ERROR。编译失败是确定性结果，应缓存；
+    其余 ERROR（沙箱/环境瞬态失败）不缓存。
+    """
+
+    def _make_mutant(self, status, message):
+        from metatest.models import Mutant, MutantStatus
+
+        return Mutant(id="m1", path="a.py", lineno=1, operator="op", start_offset=0, end_offset=1,
+                      original="x", mutated="y", status=status, message=message)
+
+    def test_compile_fail_error_is_cached(self, tmp_path):
+        from metatest.core.cache import ResultCache
+        from metatest.models import MutantStatus
+
+        cache = ResultCache(tmp_path / "cache.json", enabled=True)
+        m = self._make_mutant(MutantStatus.ERROR,
+                              "构建/执行错误 exit_code=1 [metatest] 编译失败：该变异体无效")
+        cache.put("k1", m)
+        assert cache.get("k1") is not None, "编译失败 ERROR 应可缓存命中"
+
+    def test_transient_error_not_cached(self, tmp_path):
+        from metatest.core.cache import ResultCache
+        from metatest.models import MutantStatus
+
+        cache = ResultCache(tmp_path / "cache.json", enabled=True)
+        m = self._make_mutant(MutantStatus.ERROR, "执行异常: sandbox crash")
+        cache.put("k2", m)
+        assert cache.get("k2") is None, "瞬态 ERROR 不应缓存"
+
+
+class TestReportQualityDict:
+    """回归：metatest report 从 results.json 重渲染时 quality 是 dict（2026-12 实测）。
+
+    cmd_report 把原始 dict 传给 build_suggestions/html_report，按属性访问抛
+    AttributeError: 'dict' object has no attribute 'flaky_tests'。
+    quality_from_dict 必须把 dict 重建为 QualityReport。
+    """
+
+    def test_quality_from_dict_roundtrip(self):
+        from metatest.models import QualityReport, quality_from_dict
+
+        data = {
+            "flaky_tests": [{"test_id": "t::x", "runs": 3, "passed": 2, "failed": 1,
+                             "unstable_rate": 0.333, "flaky": True, "mode": "order_dependent"}],
+            "weak_assertions": [{"file": "a.py", "test": "t1", "line": 5, "reason": "trivial_assert"}],
+            "duplicate_tests": [["f1.py", "ta", "f2.py", "tb"]],
+            "high_coverage_low_mutation": [{"file": "s.py", "coverage": 90, "score": 10}],
+            "suggestions": ["补测试"],
+            "axes": {"adequacy": 1},
+        }
+        q = quality_from_dict(data)
+        assert isinstance(q, QualityReport)
+        assert q.flaky_tests[0].is_flaky is True and q.flaky_tests[0].mode == "order_dependent"
+        assert q.weak_assertions[0].lineno == 5
+        assert q.duplicate_tests[0] == ("f1.py", "ta", "f2.py", "tb")
+        assert q.axes == {"adequacy": 1}
+
+    def test_none_and_passthrough(self):
+        from metatest.models import QualityReport, quality_from_dict
+
+        assert quality_from_dict(None) is None
+        q0 = QualityReport()
+        assert quality_from_dict(q0) is q0
+
+    def test_empty_dict(self):
+        from metatest.models import quality_from_dict
+
+        q = quality_from_dict({})
+        assert q.flaky_tests == [] and q.suggestions == [] and q.axes is None
+
+
+class TestCompileFailErrorCached:
+    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 XaioyaoZisheng 实测）。
+
+    287 体里 6 个编译失败变异体每次重跑都重新执行（约 1 分钟浪费），
+    因为 _CACHEABLE 不含 ERROR。编译失败是确定性结果，应缓存；
+    其余 ERROR（沙箱/环境瞬态失败）不缓存。
+    """
+
+    def _make_mutant(self, status, message):
+        from metatest.models import Mutant, MutantStatus
+
+        return Mutant(id="m1", path="a.py", lineno=1, operator="op", start_offset=0, end_offset=1,
+                      original="x", mutated="y", status=status, message=message)
+
+    def test_compile_fail_error_is_cached(self, tmp_path):
+        from metatest.core.cache import ResultCache
+        from metatest.models import MutantStatus
+
+        cache = ResultCache(tmp_path / "cache.json", enabled=True)
+        m = self._make_mutant(MutantStatus.ERROR,
+                              "构建/执行错误 exit_code=1 [metatest] 编译失败：该变异体无效")
+        cache.put("k1", m)
+        assert cache.get("k1") is not None, "编译失败 ERROR 应可缓存命中"
+
+    def test_transient_error_not_cached(self, tmp_path):
+        from metatest.core.cache import ResultCache
+        from metatest.models import MutantStatus
+
+        cache = ResultCache(tmp_path / "cache.json", enabled=True)
+        m = self._make_mutant(MutantStatus.ERROR, "执行异常: sandbox crash")
+        cache.put("k2", m)
+        assert cache.get("k2") is None, "瞬态 ERROR 不应缓存"
+
+
+class TestReportQualityDict:
+    """回归：metatest report 从 results.json 重渲染时 quality 是 dict（2026-12 实测）。
+
+    cmd_report 把原始 dict 传给 build_suggestions/html_report，按属性访问抛
+    AttributeError: 'dict' object has no attribute 'flaky_tests'。
+    quality_from_dict 必须把 dict 重建为 QualityReport。
+    """
+
+    def test_quality_from_dict_roundtrip(self):
+        from metatest.models import QualityReport, quality_from_dict
+
+        data = {
+            "flaky_tests": [{"test_id": "t::x", "runs": 3, "passed": 2, "failed": 1,
+                             "unstable_rate": 0.333, "flaky": True, "mode": "order_dependent"}],
+            "weak_assertions": [{"file": "a.py", "test": "t1", "line": 5, "reason": "trivial_assert"}],
+            "duplicate_tests": [["f1.py", "ta", "f2.py", "tb"]],
+            "high_coverage_low_mutation": [{"file": "s.py", "coverage": 90, "score": 10}],
+            "suggestions": ["补测试"],
+            "axes": {"adequacy": 1},
+        }
+        q = quality_from_dict(data)
+        assert isinstance(q, QualityReport)
+        assert q.flaky_tests[0].is_flaky is True and q.flaky_tests[0].mode == "order_dependent"
+        assert q.weak_assertions[0].lineno == 5
+        assert q.duplicate_tests[0] == ("f1.py", "ta", "f2.py", "tb")
+        assert q.axes == {"adequacy": 1}
+
+    def test_none_and_passthrough(self):
+        from metatest.models import QualityReport, quality_from_dict
+
+        assert quality_from_dict(None) is None
+        q0 = QualityReport()
+        assert quality_from_dict(q0) is q0
+
+    def test_empty_dict(self):
+        from metatest.models import quality_from_dict
+
+        q = quality_from_dict({})
+        assert q.flaky_tests == [] and q.suggestions == [] and q.axes is None

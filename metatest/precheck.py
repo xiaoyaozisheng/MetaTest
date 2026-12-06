@@ -50,7 +50,7 @@ GROUPS = (
     {
         "key": "functional",
         "title": "功能测试",
-        "desc": "配置/算子/判定/报告/适配器/插件 + 启动自检自身",
+        "desc": "配置/算子/判定/报告/适配器/插件/验证 + 启动自检自身",
         "segments": [
             {
                 "files": ["tests/test_platform.py", "tests/test_regressions.py"],
@@ -58,9 +58,11 @@ GROUPS = (
                          "CommandAdapter or Plugins or Equivalence or CacheAtomicWrite or "
                          "CacheKey or UnifiedReport or "
                          "BaselineDiagnostics or InitLanguageDetection or "
-                         "CacheIncrementalSave or RunPositionalDirAndLock"),
+                         "CacheIncrementalSave or CompileFailErrorCached or "
+                         "ReportQualityDict or RunPositionalDirAndLock"),
             },
             {"files": ["tests/test_precheck.py"], "expr": None},
+            {"files": ["tests/test_verification.py"], "expr": None},
             {"files": ["tests/test_java_adapter.py", "tests/test_sandbox.py",
                        "tests/test_unified_report.py"], "expr": None},
         ],

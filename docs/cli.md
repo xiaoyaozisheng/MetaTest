@@ -64,7 +64,7 @@ metatest precheck [--groups functional,automation,api] [--timeout SEC] [--json] 
 ```
 
 启动自检：把仓库测试按关注点分三组，各自独立子进程执行：
-**功能测试**（143）→ **自动化测试**（44）→ **接口测试**（25），合计 212 个用例。
+**功能测试**（194）→ **自动化测试**（45）→ **接口测试**（27），个别用例跨组复跑；全量 pytest 265 个用例。
 
 | 分组 | 覆盖 | 来源 |
 |------|------|------|
@@ -133,6 +133,9 @@ monorepo 场景在仓库根可直接 `metatest run backend`，不必先 cd。
 | `--output-dir DIR` | 报告输出目录（覆盖配置） |
 | `--formats html,json,junit_xml` | 报告格式（覆盖配置） |
 | `--allow-commands` | 允许执行不可信配置中的命令 |
+
+缓存说明：编译失败的变异体（确定性无效）判定会进缓存，重跑不再重复编译；
+其余 error（沙箱/环境类瞬态失败）不缓存，每次重跑都会重新执行。
 | `--force` | 忽略 run.lock 并发锁（确认没有其它实例在同一项目上运行时使用） |
 | `--equivalents FILE` | 等价变异标记文件（默认 `.metatest/equivalents.yaml`） |
 | `--plugin-dir DIR` | 加载插件目录（可多次） |
@@ -152,19 +155,45 @@ metatest selftest [--list] [--case ID]... [--baseline-dir DIR] [--json PATH]
 运行内置基准项目库（已知答案项目，数量随版本增长，清单见 docs/selftest.md），验证平台判断正确性。
 任何非跳过用例失败 → 退出码 `3`。`--baseline-dir` 可指向自有基准库。
 
+## metatest verify（黑盒 / 白盒验证）
+
+```bash
+metatest verify [dir] [--mode black|white|both] [--runs N] [--cases PATH]
+                [--target GLOB,...] [--runtime URL] [--no-mutation]
+                [--min-line PCT] [--min-branch PCT] [--require-coverage]
+                [--reuse-sandbox] [--output-dir DIR] [--formats json,html]
+                [--config ...] [--plugin-dir ...] [--allow-commands] [--force]
+```
+
+黑盒/白盒验证：黑盒按 JUnit 用例级统计成功/失败/跳过与失败原因；白盒在同一批用例上
+附加覆盖率（Python 注入 `--cov` 额外执行一次；test_cmd 自带覆盖率标记时复用该轮产物
+不重复执行）与变异校验（只跑一轮，存活默认只展示得分）。`both` 共享 N 轮执行，不重复跑。
+输出 `.metatest/verify/verify.json`（schema `metatest/verify@1`）、`verify.html`
+与每轮日志。退出码：存在 platform_error → `2`；门禁失败 → `1`；否则 `0`。
+
+- `--cases`：目录 → `dir`；`.yaml/.json` → `dataset`（注入 `METATEST_CASE_FILE`）；
+  其他文件 → `list`（每行一个用例 ID）。精确控制用配置 `verification.cases`。
+- `--target`：源码 glob，同时限定覆盖率与变异范围。
+- 覆盖率 N/A 默认跳过覆盖率门禁并告警；`--require-coverage` 时判门禁失败。
+- 完整语义（含锁定语义）、dataset 消费示例与执行矩阵见 [docs/verification.md](verification.md)。
+
 ## metatest flaky
 
 ```bash
-metatest flaky [--runs N] [--config ...] [--plugin-dir ...]
+metatest flaky [目录] [--runs N] [--config ...] [--plugin-dir ...]
 ```
+
+`目录` 位置参数（可选）：`metatest flaky backend` ≙ `--config backend/metatest.yaml --project-root backend`。
 
 重复运行测试套件 N 次，逐用例统计不稳定率。检测到 flaky → 退出码 `1`（可直接用于 CI）。
 
 ## metatest quality
 
 ```bash
-metatest quality [--flaky] [--json PATH] [--strict]
+metatest quality [目录] [--flaky] [--json PATH] [--strict]
 ```
+
+`目录` 位置参数（可选）：`metatest quality backend` ≙ `--config backend/metatest.yaml --project-root backend`。
 
 静态质量分析：弱断言 / 重复测试（/ flaky）。`--strict` 时发现即退出码 `1`。
 覆盖率×变异得分结合在 `metatest run` 报告中展示（需 `coverage.xml`）。
@@ -175,7 +204,7 @@ metatest quality [--flaky] [--json PATH] [--strict]
 metatest report --results .metatest/report/results.json --format html --out report.html
 ```
 
-从 results.json 重新渲染报告（无需重跑变异）。
+从 results.json 重新渲染报告（无需重跑变异）。quality/gate 段会从 JSON 重建为结构化对象后再渲染。
 
 ## metatest allow / deny
 

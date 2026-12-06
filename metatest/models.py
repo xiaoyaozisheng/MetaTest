@@ -337,6 +337,50 @@ class QualityReport:
         )
 
 
+def quality_from_dict(data) -> Optional[QualityReport]:
+    """从 results.json 的 quality dict 重建 QualityReport。
+
+    2026-12 XaioyaoZisheng 实测踩坑：cmd_report 把原始 dict 直接传给
+    build_suggestions/html_report，按属性访问时抛
+    AttributeError: 'dict' object has no attribute 'flaky_tests'。
+    """
+    if data is None or isinstance(data, QualityReport):
+        return data
+    flaky = []
+    for f in data.get("flaky_tests") or []:
+        if isinstance(f, dict):
+            flaky.append(FlakyTest(
+                test_id=f.get("test_id", ""),
+                runs=int(f.get("runs", 0)),
+                passed=int(f.get("passed", 0)),
+                failed=int(f.get("failed", 0)),
+                unstable_rate=float(f.get("unstable_rate", 0.0)),
+                is_flaky=bool(f.get("flaky", f.get("is_flaky", False))),
+                mode=f.get("mode", "suite_flaky"),
+            ))
+        else:
+            flaky.append(f)
+    weak = []
+    for w in data.get("weak_assertions") or []:
+        if isinstance(w, dict):
+            weak.append(WeakAssertion(
+                file=w.get("file", ""),
+                test=w.get("test", ""),
+                lineno=int(w.get("line", w.get("lineno", 0))),
+                reason=w.get("reason", ""),
+            ))
+        else:
+            weak.append(w)
+    return QualityReport(
+        flaky_tests=flaky,
+        weak_assertions=weak,
+        duplicate_tests=[tuple(d) for d in (data.get("duplicate_tests") or [])],
+        high_coverage_low_mutation=data.get("high_coverage_low_mutation") or [],
+        suggestions=data.get("suggestions") or [],
+        axes=data.get("axes"),
+    )
+
+
 def build_suggestions(analysis: Optional[AnalysisResult], quality: Optional[QualityReport]) -> list:
     """输出可操作建议（PRD FR-07）。"""
     tips = []
@@ -371,3 +415,135 @@ def build_suggestions(analysis: Optional[AnalysisResult], quality: Optional[Qual
                     f"（{item['score']:.0%}）：测试在“执行”而非“验证”，补充有效断言。"
                 )
     return tips
+
+
+# ---------------------------------------------------------------------------
+# 黑盒 / 白盒验证（metatest verify，schema metatest/verify@1）
+# ---------------------------------------------------------------------------
+
+
+# 单轮执行中一个用例的状态（来自 JUnit 解析 + 整体 outcome 推断）
+VERIFY_CASE_STATUSES = ("passed", "failed", "error", "timeout", "skipped", "platform_error")
+
+
+@dataclass
+class VerifyRound:
+    """一次用例集执行的轮次记录（黑盒 N 轮之一；额外覆盖率执行单独记录）。"""
+
+    index: int                     # 1-based 黑盒轮次；覆盖率额外执行用 index=0 标注
+    outcome: str = "platform_error"  # RunOutcome.value 或 platform_error
+    exit_code: Optional[int] = None
+    duration_sec: float = 0.0
+    tests: int = 0
+    failures: int = 0
+    errors: int = 0
+    skipped: int = 0
+    has_junit: bool = False
+    log_file: str = ""             # 相对 logs_dir 的日志文件名
+    purpose: str = "verify"        # verify | coverage（额外覆盖率执行）
+
+    @property
+    def is_platform_error(self) -> bool:
+        return self.outcome == "platform_error"
+
+
+@dataclass
+class VerifyCase:
+    """单个用例在 N 轮中的聚合结果（无 JUnit 明细时为套件级伪用例 "suite"）。"""
+
+    case_id: str
+    runs: int = 0
+    passed: int = 0
+    failed: int = 0
+    errored: int = 0
+    timeout: int = 0
+    skipped: int = 0
+    platform_error: int = 0
+    reasons: list = field(default_factory=list)  # [{"run": int, "code": str, "message": str}]
+    duration_sec: float = 0.0       # 累计耗时（所有轮）
+
+    @property
+    def is_failed(self) -> bool:
+        return bool(self.failed or self.errored or self.timeout or self.platform_error)
+
+    def as_dict(self) -> dict:
+        return {
+            "case_id": self.case_id,
+            "runs": self.runs,
+            "passed": self.passed,
+            "failed": self.failed,
+            "error": self.errored,
+            "timeout": self.timeout,
+            "skipped": self.skipped,
+            "platform_error": self.platform_error,
+            "reasons": self.reasons,
+            "duration_sec": round(self.duration_sec, 3),
+        }
+
+
+@dataclass
+class VerificationResult:
+    """metatest verify 的完整结果（PRD VerificationResult）。"""
+
+    project_name: str
+    mode: str = "black"            # black | white | both
+    runs: int = 1
+    rounds: list = field(default_factory=list)       # [VerifyRound]
+    cases: list = field(default_factory=list)        # [VerifyCase]
+    coverage: Optional[dict] = None                 # 见 coverage.py 返回结构；None = 未采集/N/A
+    mutation: Optional[dict] = None                 # 变异摘要；None = 未执行
+    case_snapshot: Optional[dict] = None            # 用例快照（IDs/dataset），覆盖率与黑盒共用
+    gate: dict = field(default_factory=lambda: {"passed": True, "failures": [],
+                                                "coverage_gate_skipped": False})
+    duration_sec: float = 0.0
+    started_at: float = field(default_factory=time.time)
+    logs_dir: str = ""             # 相对项目根
+    language: str = ""
+    test_cmd: str = ""
+
+    # -- 聚合 ------------------------------------------------------------
+
+    def count_cases(self, pred) -> int:
+        return sum(1 for c in self.cases if pred(c))
+
+    @property
+    def cases_total(self) -> int:
+        return len(self.cases)
+
+    @property
+    def cases_passed(self) -> int:
+        return self.count_cases(lambda c: not c.is_failed)
+
+    @property
+    def cases_failed(self) -> int:
+        return self.count_cases(lambda c: c.failed or c.errored)
+
+    @property
+    def cases_timeout(self) -> int:
+        return self.count_cases(lambda c: c.timeout > 0)
+
+    @property
+    def cases_skipped(self) -> int:
+        return self.count_cases(lambda c: c.skipped > 0 and not c.is_failed)
+
+    @property
+    def platform_errors(self) -> int:
+        """轮次级平台错误数（含找不到 JUnit 结果、命令无法执行等）。"""
+        n = sum(1 for r in self.rounds if r.is_platform_error)
+        n += sum(1 for c in self.cases for _ in range(c.platform_error))
+        return n
+
+    @property
+    def total_failed_runs(self) -> int:
+        return sum(c.failed + c.errored + c.timeout + c.platform_error for c in self.cases)
+
+    @property
+    def total_runs(self) -> int:
+        return sum(c.runs for c in self.cases)
+
+    def pass_rate(self) -> Optional[float]:
+        total = self.total_runs
+        if total == 0:
+            return None
+        passed = sum(c.passed for c in self.cases)
+        return passed / total * 100.0

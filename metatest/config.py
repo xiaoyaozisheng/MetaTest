@@ -146,6 +146,128 @@ class ReportOptions:
     output_dir: str = ".metatest/report"
 
 
+# ---------------------------------------------------------------------------
+# 黑盒 / 白盒验证（metatest verify）
+# ---------------------------------------------------------------------------
+
+VERIFY_MODES = ("black", "white", "both")
+VERIFY_CASE_SOURCES = ("suite", "dir", "file", "list", "dataset")
+
+
+@dataclass
+class VerifyCasesOptions:
+    """用例来源（复用项目现有测试框架，不新增断言 DSL）。
+
+    suite   ：直接使用 project.test_cmd 全量执行（默认）
+    dir/file：paths 中的测试目录/文件作为目标传给适配器（Python 追加到 pytest 参数）
+    list    ：ids_file 为用例 ID 清单（每行一个 pytest node id / YAML/JSON 列表）
+    dataset ：dataset 为数据文件（YAML/JSON 列表），通过 METATEST_CASE_FILE
+              注入给项目测试；平台只校验语法，不解释字段语义
+    """
+
+    source: str = "suite"
+    paths: list = field(default_factory=list)
+    ids_file: Optional[str] = None
+    dataset: Optional[str] = None
+    seed: Optional[int] = None     # 显式配置时注入 METATEST_CASE_SEED；平台自身不做随机重采样
+
+
+@dataclass
+class VerifyTargetOptions:
+    """测试对象。code 同时限定白盒的覆盖率与变异范围；runtime 只注入 METATEST_TARGET。"""
+
+    code: list = field(default_factory=list)      # 源码 glob 列表（相对项目根）
+    symbols: list = field(default_factory=list)   # v1 仅记录展示，过滤由 code 承担
+    runtime: Optional[str] = None
+
+
+@dataclass
+class VerifyCoverageOptions:
+    enabled: bool = True
+    command: Optional[str] = None        # 用户自备覆盖率命令（产出 cobertura XML/lcov）
+    xml: Optional[str] = None            # 既有 coverage.xml（cobertura）路径
+    lcov: Optional[str] = None           # 既有 lcov.info 路径
+    min_line: Optional[float] = None     # 0-100
+    min_branch: Optional[float] = None   # 0-100
+    require_coverage: bool = False       # true 且覆盖率 N/A → 门禁失败（coverage_unavailable）
+
+
+@dataclass
+class VerifyMutationOptions:
+    enabled: bool = True
+    operators: list = field(default_factory=list)  # 空 = 全部算子
+
+
+@dataclass
+class VerifyGateOptions:
+    max_failures: int = 0                # 失败用例数上限（failed/error/timeout）
+    min_pass_rate: float = 100.0         # 0-100，passed 轮次占比
+    fail_on_survived: bool = False       # 默认 false：变异存活只展示得分，不进门禁
+
+
+@dataclass
+class VerificationOptions:
+    mode: str = "black"
+    runs: int = 1
+    sandbox_per_run: bool = True         # false 时 black+runs 复用同一沙箱目录
+    cases: VerifyCasesOptions = field(default_factory=VerifyCasesOptions)
+    target: VerifyTargetOptions = field(default_factory=VerifyTargetOptions)
+    coverage: VerifyCoverageOptions = field(default_factory=VerifyCoverageOptions)
+    mutation: VerifyMutationOptions = field(default_factory=VerifyMutationOptions)
+    gate: VerifyGateOptions = field(default_factory=VerifyGateOptions)
+
+    def validate(self, problems: list) -> None:
+        """字段级校验：错误信息必须包含字段路径（如 verification.cases.source）。"""
+        if self.mode not in VERIFY_MODES:
+            problems.append(
+                f"verification.mode 必须是 {'/'.join(VERIFY_MODES)}（当前: {self.mode!r}）"
+            )
+        if self.runs < 1:
+            problems.append(f"verification.runs 必须 >= 1（当前: {self.runs}）")
+        if self.cases.source not in VERIFY_CASE_SOURCES:
+            problems.append(
+                f"verification.cases.source 必须是 {'/'.join(VERIFY_CASE_SOURCES)}"
+                f"（当前: {self.cases.source!r}）"
+            )
+        if self.cases.source in ("dir", "file") and not self.cases.paths:
+            problems.append(
+                f"verification.cases.source={self.cases.source} 时必须提供非空的 "
+                "verification.cases.paths 列表"
+            )
+        if self.cases.source == "list" and not self.cases.ids_file:
+            problems.append(
+                "verification.cases.source=list 时必须提供 verification.cases.ids_file"
+            )
+        if self.cases.source == "dataset" and not self.cases.dataset:
+            problems.append(
+                "verification.cases.source=dataset 时必须提供 verification.cases.dataset"
+            )
+        for name, val in (("min_line", self.coverage.min_line),
+                          ("min_branch", self.coverage.min_branch)):
+            if val is None:
+                continue
+            try:
+                v = float(val)
+            except (TypeError, ValueError):
+                problems.append(
+                    f"verification.white_box.coverage.{name} 必须是数字（当前: {val!r}）"
+                )
+                continue
+            if not (0 <= v <= 100):
+                problems.append(
+                    f"verification.white_box.coverage.{name} 必须在 0-100 之间（当前: {val}）"
+                )
+        if self.gate.max_failures < 0:
+            problems.append(
+                f"verification.gate.max_failures 必须 >= 0（当前: {self.gate.max_failures}）"
+            )
+        if not (0 <= self.gate.min_pass_rate <= 100):
+            problems.append(
+                f"verification.gate.min_pass_rate 必须在 0-100 之间"
+                f"（当前: {self.gate.min_pass_rate}）"
+            )
+
+
 @dataclass
 class ProjectConfig:
     """PRD ProjectConfig 实体。"""
@@ -168,6 +290,7 @@ class ProjectConfig:
     report: ReportOptions = field(default_factory=ReportOptions)
     adapter: dict = field(default_factory=dict)  # 语言适配器专属选项
     plugins: dict = field(default_factory=dict)  # {"dirs": [...]}
+    verification: VerificationOptions = field(default_factory=VerificationOptions)
     trust: bool = False                          # init 生成的配置视为可信
     junit_path: Optional[str] = None             # 结果文件路径（相对项目根，默认自动推断）
     config_path: Optional[str] = None            # 配置文件所在路径（加载后回填）
@@ -203,6 +326,7 @@ class ProjectConfig:
             problems.append("quality_gate.min_mutation_score 必须在 0-100 之间")
         if self.flaky.runs < 2:
             problems.append("flaky.runs 必须 >= 2（至少运行两次才能判断不稳定）")
+        self.verification.validate(problems)
         if self.mutation.exclude_operators:
             self.mutation.exclude_operators = normalize_operators(self.mutation.exclude_operators)
         # operators 在解析时已规范化
@@ -268,11 +392,81 @@ def _apply_env_overrides(cfg: ProjectConfig) -> None:
         cfg.report.output_dir = os.environ["METATEST_OUTPUT_DIR"]
     if os.environ.get("METATEST_LANGUAGE"):
         cfg.language = os.environ["METATEST_LANGUAGE"]
+    if os.environ.get("METATEST_VERIFY_MODE"):
+        mode = os.environ["METATEST_VERIFY_MODE"].strip().lower()
+        if mode not in VERIFY_MODES:
+            raise ConfigError(
+                f"环境变量 METATEST_VERIFY_MODE={mode!r} 无效，必须是 {'/'.join(VERIFY_MODES)}"
+            )
+        cfg.verification.mode = mode
+    r = _num("METATEST_VERIFY_RUNS", int)
+    if r:
+        cfg.verification.runs = r
+
+
+def _parse_verification(raw: dict) -> VerificationOptions:
+    """解析 verification 配置段（require_coverage 只在 white_box.coverage 下定义）。"""
+    if not raw:
+        return VerificationOptions()
+    cases = _expect_dict(raw.get("cases"), "verification.cases")
+    target = _expect_dict(raw.get("target"), "verification.target")
+    white = _expect_dict(raw.get("white_box"), "verification.white_box")
+    coverage = _expect_dict(white.get("coverage"), "verification.white_box.coverage")
+    mutation = _expect_dict(white.get("mutation"), "verification.white_box.mutation")
+    gate = _expect_dict(raw.get("gate"), "verification.gate")
+    ops = mutation.get("operators")
+    try:
+        return VerificationOptions(
+            mode=str(raw.get("mode", "black")),
+            runs=int(raw.get("runs", 1)),
+            sandbox_per_run=bool(raw.get("sandbox_per_run", True)),
+            cases=VerifyCasesOptions(
+                source=str(cases.get("source", "suite")),
+                paths=[str(p) for p in (cases.get("paths") or [])],
+                ids_file=cases.get("ids_file"),
+                dataset=cases.get("dataset"),
+                seed=int(cases["seed"]) if cases.get("seed") is not None else None,
+            ),
+            target=VerifyTargetOptions(
+                code=[str(g) for g in (target.get("code") or [])],
+                symbols=[str(s) for s in (target.get("symbols") or [])],
+                runtime=target.get("runtime"),
+            ),
+            coverage=VerifyCoverageOptions(
+                enabled=bool(coverage.get("enabled", True)),
+                command=coverage.get("command"),
+                xml=coverage.get("xml"),
+                lcov=coverage.get("lcov"),
+                min_line=coverage.get("min_line"),
+                min_branch=coverage.get("min_branch"),
+                require_coverage=bool(coverage.get("require_coverage", False)),
+            ),
+            mutation=VerifyMutationOptions(
+                enabled=bool(mutation.get("enabled", True)),
+                operators=normalize_operators(ops, strict=False) if ops else [],
+            ),
+            gate=VerifyGateOptions(
+                max_failures=int(gate.get("max_failures", 0)),
+                min_pass_rate=float(gate.get("min_pass_rate", 100.0)),
+                fail_on_survived=bool(gate.get("fail_on_survived", False)),
+            ),
+        )
+    except (TypeError, ValueError, KeyError) as e:
+        raise ConfigError(f"verification 配置字段类型错误: {e}")
 
 
 def load_config(path, project_root=None) -> ProjectConfig:
-    """从 YAML 文件加载配置。path 为空时使用当前目录的 metatest.yaml。"""
-    path = Path(path) if path else Path.cwd() / CONFIG_FILE_NAME
+    """从 YAML 文件加载配置。path 为空时优先用 project_root 下的 metatest.yaml，
+    其次才是当前目录的——2026-12 XaioyaoZisheng 实测：单独给 --project-root 时
+    旧版仍锚定 CWD 找配置，报「配置文件不存在」。"""
+    if path:
+        path = Path(path)
+    else:
+        candidates = []
+        if project_root:
+            candidates.append(Path(project_root) / CONFIG_FILE_NAME)
+        candidates.append(Path.cwd() / CONFIG_FILE_NAME)
+        path = next((c for c in candidates if c.exists()), candidates[-1])
     if not path.exists():
         raise ConfigError(f"配置文件不存在: {path}")
     try:
@@ -295,6 +489,7 @@ def load_config(path, project_root=None) -> ProjectConfig:
     report = _expect_dict(_take(raw, proj, "report"), "project.report")
     adapter = _expect_dict(_take(raw, proj, "adapter"), "project.adapter")
     plugins = _expect_dict(raw.pop("plugins", None), "plugins")
+    verification = _expect_dict(_take(raw, proj, "verification"), "project.verification")
 
     unknown_top = set(raw) - {"trust"}
     if unknown_top:
@@ -332,6 +527,7 @@ def load_config(path, project_root=None) -> ProjectConfig:
             formats=list(report.get("formats") or ["html", "json", "junit_xml"]),
             output_dir=str(report.get("output_dir", ".metatest/report")),
         )
+        ver_opts = _parse_verification(verification)
         cfg = ProjectConfig(
             name=str(proj.get("name", "unnamed")),
             language=str(proj.get("language", "python")),
@@ -351,6 +547,7 @@ def load_config(path, project_root=None) -> ProjectConfig:
             report=report_opts,
             adapter=adapter,
             plugins=plugins,
+            verification=ver_opts,
             trust=bool(raw.get("trust", False)),
             junit_path=proj.get("junit_path"),
         )
