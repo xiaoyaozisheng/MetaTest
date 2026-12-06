@@ -29,6 +29,8 @@ big-file         WARN    单个已跟踪文件 > 1 MiB
     python scripts/scan_sensitive.py --all      # 连未跟踪文件一起扫（自查用）
 
 CI 里直接 ``python scripts/scan_sensitive.py`` 即可，无需安装任何东西。
+退出码：0 通过、1 有阻断项、**2 未能判定**（git 不可用等）。2 不是通过，CI 里同样
+算失败——门禁宁可红，也不做「假装绿」的静默降级。
 ``--staged`` 读的是 ``git ls-files -s`` 里的 blob，不是磁盘文件——暂存后又改回干净
 内容也骗不过它，这是 pre-commit 场景必须的行为。
 """
@@ -95,11 +97,49 @@ def _allowed_user(name: str) -> bool:
     return name.lower() in _ALLOWED_USERS
 
 
+#: 非 git 目录（解压出来的发布包、sdist）遍历时跳过的本地产物目录。
+#: 这些目录在真仓库里由 .gitignore 负责，遍历时若当成「已跟踪」会全是假阻断。
+_LOCAL_ONLY_DIRS = frozenset({
+    ".git", ".hg", ".svn", "__pycache__", "node_modules", "dist", "build",
+    ".pytest_cache", ".pytest_tmp", ".metatest", ".workbuddy", ".vscode", ".idea",
+    ".venv", "venv", "env", "external", ".gradle", "htmlcov", ".mypy_cache",
+    ".ruff_cache", ".trae-html-share-packages", "cloud-deploy-guide",
+})
+
+
+class ScanUnavailable(RuntimeError):
+    """无法确定「已跟踪文件」集合（git 缺失/索引不可读）——拒绝给出结论。
+
+    门禁最坏的失效方式是「静默降级」：git 用不了时不报错、改为遍历工作区，
+    于是 .vscode/、egg-info/ 这些本地产物被当成已跟踪文件，仓库莫名变红；
+    或者反过来，真正的敏感文件因为不在遍历结果里而被放过。两种都不可接受。
+    """
+
+
+def _is_local_only_dir(name: str) -> bool:
+    return name in _LOCAL_ONLY_DIRS or name.endswith(".egg-info")
+
+
+def _walk(root: Path) -> list[Path]:
+    """非 git 目录的全量遍历（跳过本地产物目录）。"""
+    out = []
+    for p in root.rglob("*"):
+        if not p.is_file():
+            continue
+        if any(_is_local_only_dir(part) for part in p.parent.parts):
+            continue
+        out.append(p)
+    return out
+
+
 def _iter_tracked(root: Path, include_untracked: bool = False) -> list[Path]:
     """``git ls-files`` 的输出即公开仓库内容；非 git 目录退化为全量遍历。
 
     ``include_untracked`` 用于发布前自查：连「未跟踪但没被忽略」的新文件一起扫，
     仍排除 .gitignore 命中的本地产物（它们在 .vscode/、egg-info 之类目录里）。
+
+    是 git 仓库但 git 用不了（未安装、索引损坏、dubious ownership）时抛
+    :class:`ScanUnavailable`，而不是悄悄遍历磁盘——见该异常类的说明。
     """
     try:
         args = ["git", "ls-files", "-z", "-c"]
@@ -108,17 +148,12 @@ def _iter_tracked(root: Path, include_untracked: bool = False) -> list[Path]:
         out = subprocess.run(args, cwd=str(root), capture_output=True, check=True).stdout
         rels = [p for p in out.decode("utf-8", "replace").split("\0") if p]
         return [root / r for r in rels]
-    except (OSError, subprocess.CalledProcessError):
-        skip = {".git", "__pycache__", "node_modules", "dist", "build", ".pytest_cache"}
-        return [p for p in root.rglob("*") if p.is_file() and skip.isdisjoint(p.parts)]
-
-
-def _iter_all(root: Path) -> list[Path]:
-    """无 git 时的全量遍历（含未跟踪）。"""
-    skip = {".git", "__pycache__", "node_modules", "dist", "build", ".pytest_cache",
-            ".metatest", ".workbuddy", "external", ".venv", "venv", ".gradle",
-            ".trae-html-share-packages", "cloud-deploy-guide"}
-    return [p for p in root.rglob("*") if p.is_file() and skip.isdisjoint(p.parts)]
+    except (OSError, subprocess.CalledProcessError) as exc:
+        if (root / ".git").exists():
+            raise ScanUnavailable(
+                f"git 不可用，无法列出已跟踪文件（{root}）：{exc}"
+            ) from exc
+        return _walk(root)
 
 
 def internal_names(root: Path) -> list[str]:
@@ -309,6 +344,11 @@ def main(argv=None) -> int:
     root = Path(args.root).resolve()
     try:
         report = scan_staged(root) if args.staged else scan(root, include_untracked=args.all)
+    except ScanUnavailable as e:
+        print(f"[scan] 未能判定：{e}", file=sys.stderr)
+        print("[scan] 门禁没有生效——这不是「通过」。请确认 git 已安装、仓库可读。",
+              file=sys.stderr)
+        return 2
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"[scan] 读取 git 索引失败：{e}", file=sys.stderr)
         return 2

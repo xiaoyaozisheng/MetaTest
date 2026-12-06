@@ -118,6 +118,10 @@ script）→ `metatest selftest` →（默认）复制 `examples/python_demo` �
 `.sensitive-names`（一行一个、已被 `.gitignore` 忽略）读取，名单本身不入库。
 想用行业规则可另跑 `gitleaks detect --config .gitleaks.toml --redact`。
 
+退出码 2 表示**未能判定**（git 起不来、索引不可读），不是通过：扫描器宁可显式报错，
+也不静默退化为遍历磁盘工作区——那样 `.vscode/`、`*.egg-info/` 会被当成误跟踪产物，
+或者真敏感文件反而被漏掉。看到退出码 2 先修环境（`git --version`），别加 `|| true`。
+
 ### 本地 pre-commit 钩子
 
 CI 只能拦住已经推上去的东西；本机路径、密钥这类内容一旦进了历史，就得重写才能清。

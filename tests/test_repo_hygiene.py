@@ -140,6 +140,59 @@ class TestFileLevelRules:
         assert scanner.scan_path(other, tmp_path)
 
 
+class TestNoSilentDegradation:
+    """git 用不了时必须「喊」，不能悄悄换一种扫法、给出错误结论。
+
+    真实踩过的坑：CI/受限 PATH 下 `git` 起不来，扫描器静默退化为遍历磁盘工作区，
+    于是 `.vscode/`、`*.egg-info/`、`.metatest/` 全被当成「已跟踪的产物」，仓库莫名
+    变红；反过来敏感文件若不在遍历结果里，还会被放过。两种都必须变成显式失败。
+    """
+
+    @staticmethod
+    def _break_git(monkeypatch):
+        def boom(*args, **kwargs):
+            raise FileNotFoundError(2, "系统找不到指定的文件。", "git")
+
+        monkeypatch.setattr(scanner.subprocess, "run", boom)
+
+    def test_git_repo_without_git_raises(self, tmp_path, monkeypatch):
+        (tmp_path / ".git").mkdir()
+        (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self._break_git(monkeypatch)
+        with pytest.raises(scanner.ScanUnavailable):
+            scanner.scan(tmp_path)
+
+    def test_unavailable_is_not_reported_as_pass(self, tmp_path, monkeypatch, capsys):
+        """退出码 2 = 未能判定；绝不能是 0（那就成了假装绿的门禁）。"""
+        (tmp_path / ".git").mkdir()
+        self._break_git(monkeypatch)
+        assert scanner.main(["--root", str(tmp_path)]) == 2
+        err = capsys.readouterr().err
+        assert "未能判定" in err and "没有生效" in err
+
+    def test_plain_directory_walk_ignores_local_only_dirs(self, tmp_path):
+        """没有 .git 的目录（解压的发布包）里，本地产物目录不该被算成误跟踪。"""
+        for rel in (".vscode/settings.json", "metatest.egg-info/SOURCES.txt",
+                    ".metatest/report.html", "htmlcov/index.html"):
+            p = tmp_path / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        (tmp_path / "ok.py").write_text("x = 1\n", encoding="utf-8")
+
+        report = scanner.scan(tmp_path)
+        assert not [f for f in report["fails"] if f["rule"] == "tracked-junk"], report["fails"]
+        assert report["ok"]
+        assert [p.name for p in report["files"]] == ["ok.py"]
+
+    def test_real_findings_still_surface_in_plain_directory(self, tmp_path):
+        """跳过产物目录不能顺手把真问题一起跳过。"""
+        leak = tmp_path / "docs" / "deploy.md"
+        leak.parent.mkdir(parents=True)
+        leak.write_text("home: /home/alice/proj\n", encoding="utf-8")
+        report = scanner.scan(tmp_path)
+        assert [f["rule"] for f in report["fails"]] == ["personal-path"]
+
+
 class TestPackagedFixtureData:
     """安装冒烟测出的真实发布缺陷：点目录夹具没进 wheel，pip 用户的 selftest 会挂。
 
