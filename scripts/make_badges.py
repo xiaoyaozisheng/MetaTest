@@ -76,16 +76,19 @@ def tests_badge(stats: dict | None) -> dict:
 
 
 def coverage_badge(percent: float | None) -> dict:
-    """覆盖率徽章：分档上色，便于一眼看出塌方（本仓库地板 73%）。"""
+    """覆盖率徽章：分档上色。
+
+    绿色档刻意对齐 **门禁地板 73%**（而不是 75% 的基线）：徽章要和 CI 的通过/失败
+    说同一句话。按基线分档会让 74.9% 和 75.1% 换来换去——门禁明明是绿的，徽章却在
+    「黄绿」和「绿」之间抖，读的人只会以为数据坏了。
+    """
     if percent is None:
         return {"schemaVersion": 1, "label": "coverage", "message": UNKNOWN, "color": GREY}
     if percent >= 85:
         color = "brightgreen"
-    elif percent >= 75:
+    elif percent >= 73:          # = CI 覆盖率地板
         color = "green"
-    elif percent >= 70:
-        color = "yellowgreen"
-    elif percent >= 60:
+    elif percent >= 65:
         color = "yellow"
     else:
         color = "red"

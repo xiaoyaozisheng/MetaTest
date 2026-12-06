@@ -337,8 +337,10 @@ class TestBadgeGenerator:
     def test_coverage_badge_tiers(self):
         assert badges.coverage_badge(None)["message"] == badges.UNKNOWN
         assert badges.coverage_badge(96)["color"] == "brightgreen"
-        assert badges.coverage_badge(75.2)["color"] == "green"
-        assert badges.coverage_badge(72)["color"] == "yellowgreen"
+        # 绿色档对齐 CI 地板 73%：门禁绿则徽章绿，不随基线 ±0.2% 抖动
+        assert badges.coverage_badge(74.9)["color"] == "green"
+        assert badges.coverage_badge(73)["color"] == "green"
+        assert badges.coverage_badge(72.9)["color"] == "yellow"
         assert badges.coverage_badge(50)["color"] == "red"
 
     def test_build_reads_repo_facts_and_writes_json(self, tmp_path):
