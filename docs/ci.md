@@ -109,6 +109,13 @@ CI 里测试作业装的是 `.[dev,c]`：`c` 是 C 变异器的 tree-sitter 后�
 现状：`engine` 89%、`sandbox` 85%、`junit` 90%，`mutators/rule_mutator.py` 68% 是
 已知短板，补强它比抬总阈值更有价值。
 
+**徽章不手写**：跑覆盖率的那个作业顺带用 `--junitxml` 与 `--cov-report=json` 留数据，
+`python scripts/make_badges.py` 生成 `tests.json` / `coverage.json` / `selftest.json` /
+`version.json`，强制推送到孤儿分支 `badges`（每次只一个提交，不膨胀历史，也不会触发
+main 上的工作流）；README 徽章用 shields 的 `endpoint` 从该分支读。步骤带 `if: always()`：
+测试红了也要把红色徽章发出去，否则 README 会一直挂着上一次的绿。缺数据时写 `n/a` + 灰色，
+不猜一个看起来正常的数字。
+
 安装冒烟脚本做的事：新建临时 venv → `pip install .` → `metatest --version`（含 console
 script）→ `metatest selftest` →（默认）复制 `examples/python_demo` 跑一次 `run` 并检查
 报告产出。任何一步失败退出码 1，CI 直接红。

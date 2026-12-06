@@ -45,6 +45,8 @@ external/
 # 本地测试临时目录
 .pytest_tmp/
 .pytest_tmp2/
+# 徽章 JSON 的本地暂存目录（CI 只把它推到 badges 分支，不留在 main）
+.badges-out/
 
 # IDE / 工具产物（不进版本库）
 .trae-html-share-packages/

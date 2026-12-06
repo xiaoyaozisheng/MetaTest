@@ -4,9 +4,10 @@
   <a href="https://github.com/xiaoyaozisheng/MetaTest/actions/workflows/metatest.yml"><img src="https://img.shields.io/github/actions/workflow/status/xiaoyaozisheng/MetaTest/metatest.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT">
   <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue?style=flat-square" alt="Python 3.10–3.13">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="0.1.0">
-  <img src="https://img.shields.io/badge/selftest-17%20benchmarks-brightgreen?style=flat-square" alt="17 benchmarks">
-  <img src="https://img.shields.io/badge/tests-351-lightgrey?style=flat-square" alt="351 tests">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fversion.json&amp;style=flat-square" alt="version">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fselftest.json&amp;style=flat-square" alt="selftest">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Ftests.json&amp;style=flat-square" alt="tests">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fcoverage.json&amp;style=flat-square" alt="coverage">
 </p>
 
 <p align="center">
@@ -82,13 +83,17 @@ python scripts/build_exe.py       # 打包成 dist/MetaTest.exe，双击直接�
 ### 启动自检：功能测试 + 自动化 + 接口测试
 
 `metatest precheck` 把仓库自带的用例按关注点分成三组跑完，并给出统一结论
-（三组合计 350 条；全量 `pytest tests` 是 351 条，个别用例不属于任何分组）：
+（三组合计 354 条；全量 `pytest tests` 是 355 条，个别用例不属于任何分组）：
 
 | 分组 | 覆盖 | 用例数 |
 |------|------|-------|
-| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java/C 适配器、插件（含安全边界）、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、JUnit 目录解析、黑盒/白盒验证、环境诊断、仓库卫生门禁、自检自身 | 278 |
+| `functional` 功能测试 | 配置解析、变异算子、判定/评分、报告、命令/Java/C 适配器、插件（含安全边界）、init 语言探测、JS/TS 仓库识别、run/quality/flaky 位置目录与并发锁、编译失败缓存、报告 quality 重建、JUnit 目录解析、黑盒/白盒验证、环境诊断、仓库卫生与徽章门禁、自检自身 | 282 |
 | `automation` 自动化测试 | 调度引擎、缓存/增量、质量分析、元测试自检、测试映射、策略链、flaky 隔离 | 45 |
 | `api` 接口测试 | HTTP API 契约、安全边界、任务链路、SSE、解释器绑定 | 27 |
+
+> 上表与首屏徽章里的数字都不是手写的：CI 每次跑完把用例数、通过/跳过、覆盖率写进
+> `badges` 分支的 JSON，徽章从 JSON 读（脚本 `scripts/make_badges.py`）。所以加了用例
+> 不用回来改文档，徽章自己会变；要权威值看 `metatest precheck --json` 的 `totals`。
 
 ```bash
 metatest precheck                        # 三组全跑，失败时打印对应分组输出尾部
@@ -106,8 +111,8 @@ python scripts/startup_check.py          # 独立脚本（可双击 startup_chec
 * **退出码**：0 通过；3 有用例失败；2 环境不可用（找不到 pytest / 未收集到用例）。
 * **纯 exe 环境**：找不到 pytest 套件或含 pytest 的解释器时，降级为「17 个内置基准
   + 对自身 HTTP 接口探活」，仍覆盖功能与接口两条线，报告里 `mode` 为 `builtin`。
-* **耗时**：全量三组实测约 4 分半（257s，自动化组的引擎/编译基准占大头）；想更快可用
-  `--precheck-groups functional,api`（约 1 分钟）。
+* **耗时**：全量三组本机实测 195–257s（自动化组的引擎/编译基准占大头），慢机器按 4–5 分钟估；
+  想更快可用 `--precheck-groups functional,api`（约 1 分钟）。
 
 挂到 Windows 登录启动（可选）：用「任务计划程序」新建登录触发任务，程序填 Python
 解释器，参数填 `scripts\startup_check.py --quiet`；等价的 `schtasks` 命令见
@@ -175,7 +180,7 @@ python scripts/install_hooks.py      # 每台机器跑一次；--uninstall 撤�
 
 | 线 | 命令 | 现状 |
 |----|------|------|
-| 单元/接口 | `python -m pytest tests -q` | 351 条（本地 350 通过 + 1 跳过），ubuntu/windows/macos × py3.10–3.13 |
+| 单元/接口 | `python -m pytest tests -q` | 355 条（本地 354 通过 + 1 跳过），ubuntu/windows/macos × py3.10–3.13 |
 | 安装冒烟 | `python scripts/smoke_install.py` | 临时 venv 里 `pip install .` → console script → `selftest` → 示例 `run` |
 | 敏感信息 | `python scripts/scan_sensitive.py` | 已跟踪文件的全量扫描，提交前另跑（见上），退出码 2 = 未能判定 |
 | 自身变异 | `metatest run --incremental --allow-commands` | 元测试门禁：用变异检验本仓库测试的有效性 |
@@ -291,7 +296,7 @@ scripts/            # 门禁与交付脚本：scan_sensitive / install_hooks / s
                     #   startup_check / unified_report / build_exe / make_icon / make_og_image
 examples/           # 6 个可跑示例：python / c（CMake、gcc）/ command / java（含 vitest 前端）
 metatest-landing/   # 官网落地页（首页 / 控制台截图 / 文档 / 示例报告，纯静态、含 og-image）
-tests/              # 351 条用例：平台 API、适配器、插件安全、仓库卫生、Web 接口
+tests/              # 355 条用例：平台 API、适配器、插件安全、仓库卫生、Web 接口
 docs/               # 用户文档 + 截图
 ```
 

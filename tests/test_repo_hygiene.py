@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -20,10 +21,17 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_spec = importlib.util.spec_from_file_location(
-    "scan_sensitive", ROOT / "scripts" / "scan_sensitive.py")
-scanner = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(scanner)
+
+def _load_script(name: str):
+    """按文件路径加载 scripts/ 下的脚本，避免依赖安装（脚本本身是零依赖的）。"""
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+scanner = _load_script("scan_sensitive")
+badges = _load_script("make_badges")
 
 
 class TestRepositoryIsPublishable:
@@ -289,6 +297,67 @@ class TestStagedScan:
         _git(git_repo, "add", "-A")
         report = scanner.scan_staged(git_repo)
         assert report["ok"] and report["scanned"] == 0
+
+
+class TestBadgeGenerator:
+    """README 徽章由 CI 生成的 JSON 驱动——生成器错了，首屏就在撒善意谎言。"""
+
+    @staticmethod
+    def _junit(tmp_path, cases):
+        """cases: (name, kind) 列表，kind ∈ pass/failure/error/skipped。"""
+        body = "".join(
+            f'<testcase classname="T" name="{name}">'
+            + ("" if kind == "pass" else f"<{kind}/>")
+            + "</testcase>"
+            for name, kind in cases
+        )
+        path = tmp_path / "junit.xml"
+        path.write_text(
+            f'<?xml version="1.0"?><testsuites><testsuite>{body}</testsuite></testsuites>',
+            encoding="utf-8")
+        return path
+
+    def test_junit_counts_split_by_kind(self, tmp_path):
+        path = self._junit(tmp_path, [
+            ("a", "pass"), ("b", "pass"), ("c", "failure"),
+            ("d", "error"), ("e", "skipped"),
+        ])
+        stats = badges.parse_junit(path)
+        assert stats == {"total": 5, "passed": 2, "failed": 1, "errors": 1, "skipped": 1}
+
+    def test_tests_badge_goes_red_on_failure(self):
+        red = badges.tests_badge({"total": 3, "passed": 2, "failed": 1, "errors": 0, "skipped": 0})
+        assert red["color"] == "red" and "1 failed" in red["message"]
+        green = badges.tests_badge({"total": 3, "passed": 3, "failed": 0, "errors": 0, "skipped": 0})
+        assert green["color"] == "green" and green["message"] == "3 passed"
+        # 没有数据就写 n/a，不要编一个正常数字
+        assert badges.tests_badge(None)["message"] == badges.UNKNOWN
+        assert badges.tests_badge(None)["color"] == badges.GREY
+
+    def test_coverage_badge_tiers(self):
+        assert badges.coverage_badge(None)["message"] == badges.UNKNOWN
+        assert badges.coverage_badge(96)["color"] == "brightgreen"
+        assert badges.coverage_badge(75.2)["color"] == "green"
+        assert badges.coverage_badge(72)["color"] == "yellowgreen"
+        assert badges.coverage_badge(50)["color"] == "red"
+
+    def test_build_reads_repo_facts_and_writes_json(self, tmp_path):
+        junit = self._junit(tmp_path, [("a", "pass"), ("b", "skipped")])
+        cov = tmp_path / "coverage.json"
+        cov.write_text('{"totals": {"percent_covered": 75.25}}', encoding="utf-8")
+        out = tmp_path / "out"
+        assert badges.main([
+            "--junit", str(junit), "--coverage", str(cov),
+            "--out", str(out), "--root", str(ROOT),
+        ]) == 0
+
+        payloads = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in out.iterdir()}
+        assert set(payloads) == {"tests.json", "coverage.json", "selftest.json", "version.json"}
+        assert payloads["tests.json"]["message"] == "1 passed, 1 skipped"
+        assert payloads["coverage.json"]["message"] == "75.2%"
+        # 自检基准数与版本号从仓库读出来，不写死
+        assert payloads["selftest.json"]["message"] == f"{len(list((ROOT / 'metatest' / 'metatests').iterdir()))} benchmarks"
+        assert payloads["version.json"]["message"] == badges.read_version(ROOT)
 
 
 class TestPreCommitHook:

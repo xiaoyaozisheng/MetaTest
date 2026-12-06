@@ -8,6 +8,9 @@
 #   2. install-smoke   干净 venv 安装 → entry point → selftest（发布级）
 #   3. sensitive-scan  公开仓库敏感信息扫描（本机路径/密钥/内部代号/误跟踪产物）
 #   4. mutation-gate   用 MetaTest 评估自身测试有效性（增量）
+#
+# coverage 作业除覆盖率门禁外，还负责把 README 徽章的 JSON（用例数/覆盖率/基准数/版本）
+# 推到 `badges` 分支——README 里的数字由它自动更新，不写死。
 
 name: metatest
 
@@ -66,6 +69,10 @@ jobs:
   coverage:
     name: coverage gate
     runs-on: ubuntu-latest
+    # 这个作业顺带产 README 徽章（用例数 / 覆盖率 / 基准数 / 版本）——徽章要读到本作业
+    # 的 junit 与 coverage json，所以复用这次唯一的全量运行，不再单独跑一遍套件。
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,7 +87,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest tests -q -rf --tb=line --cov=metatest --cov-fail-under=73 2>&1 | tee pytest.log
+          python -m pytest tests -q -rf --tb=line --cov=metatest --cov-fail-under=73 \
+            --junitxml=junit.xml --cov-report=json:coverage.json 2>&1 | tee pytest.log
       - name: Annotate failures
         if: steps.pytest.outcome == 'failure'
         shell: bash
@@ -94,6 +102,27 @@ jobs:
           done
           tail -n 20 pytest.log
           exit 1
+      # 徽章步骤放在 annotate 之后并 `if: always()`：测试红了也要把红色徽章发出去，
+      # 否则 README 会一直挂着上一次的绿色（「绿着的红仓库」比没有徽章更糟）。
+      - name: Build badge json
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python scripts/make_badges.py --junit junit.xml --coverage coverage.json --out .badges-out
+      - name: Publish badges branch
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          # 孤儿分支 + 强制推送：每次只有一个提交，不随时间膨胀历史，也不会触发
+          # 任何基于 main 的工作流（push 只匹配 branches: [main]）。
+          cd .badges-out
+          git init -q -b badges
+          git add -A
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "chore(badges): update from ${GITHUB_SHA:0:7}"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
 
   install-smoke:
     name: install smoke (${{ matrix.os }})

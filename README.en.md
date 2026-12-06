@@ -4,9 +4,10 @@
   <a href="https://github.com/xiaoyaozisheng/MetaTest/actions/workflows/metatest.yml"><img src="https://img.shields.io/github/actions/workflow/status/xiaoyaozisheng/MetaTest/metatest.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT">
   <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue?style=flat-square" alt="Python 3.10–3.13">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="0.1.0">
-  <img src="https://img.shields.io/badge/selftest-17%20benchmarks-brightgreen?style=flat-square" alt="17 benchmarks">
-  <img src="https://img.shields.io/badge/tests-351-lightgrey?style=flat-square" alt="351 tests">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fversion.json&amp;style=flat-square" alt="version">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fselftest.json&amp;style=flat-square" alt="selftest">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Ftests.json&amp;style=flat-square" alt="tests">
+  <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxiaoyaozisheng%2FMetaTest%2Fbadges%2Fcoverage.json&amp;style=flat-square" alt="coverage">
 </p>
 
 <p align="center">
@@ -85,14 +86,19 @@ See [docs/web-console.md](docs/web-console.md).
 ### Startup self-check: functional + automation + API tests
 
 `metatest precheck` runs the repository's own suite in three focus groups and prints one
-verdict (350 cases across the groups; a plain `pytest tests` collects 351 — a few cases
+verdict (354 cases across the groups; a plain `pytest tests` collects 355 — a few cases
 belong to no group):
 
 | Group | Covers | Cases |
 |-------|--------|-------|
-| `functional` | Config parsing, mutation operators, verdict/scoring, reports, command/Java/C adapters, plugins (incl. security boundary), `init` language detection, JS/TS repo detection, run/quality/flaky positional dirs and locking, compile-failure cache, report quality rebuild, JUnit dir parsing, black/white-box verification, environment doctor, repo hygiene gate, precheck itself | 278 |
+| `functional` | Config parsing, mutation operators, verdict/scoring, reports, command/Java/C adapters, plugins (incl. security boundary), `init` language detection, JS/TS repo detection, run/quality/flaky positional dirs and locking, compile-failure cache, report quality rebuild, JUnit dir parsing, black/white-box verification, environment doctor, repo hygiene and badge gates, precheck itself | 282 |
 | `automation` | Scheduler engine, cache/incremental, quality analysis, selftest runner, test mapping, strategy chain, flaky isolation | 45 |
 | `api` | HTTP API contract, security boundary, job pipeline, SSE, interpreter binding | 27 |
+
+> The numbers in this table and in the badges are not hand-written: after every CI run the
+> suite writes test counts and coverage into JSON files on the `badges` branch, and the
+> badges read them (`scripts/make_badges.py`). Add tests and the badge follows; the
+> authoritative value is `metatest precheck --json` → `totals`.
 
 ```bash
 metatest precheck                        # all three groups; on failure prints the tail of that group
@@ -111,9 +117,9 @@ python scripts/startup_check.py          # standalone script (or double-click st
 * **Bare exe**: when no pytest suite or pytest-capable interpreter is found it degrades to
   "17 built-in benchmarks + HTTP self-probe", still covering the functional and API lines,
   with `mode: builtin` in the report.
-* **Runtime**: about 4.5 minutes for all three groups (257 s measured; the engine/compile
-  benchmarks in `automation` dominate). Use `--precheck-groups functional,api` (~1 min) for a
-  faster loop.
+* **Runtime**: 195–257 s measured on our machines for all three groups (the engine/compile
+  benchmarks in `automation` dominate); budget 4–5 minutes on slower hardware. Use
+  `--precheck-groups functional,api` (~1 min) for a faster loop.
 
 Optional Windows logon hook: create a Task Scheduler task triggered at logon, program = the
 Python interpreter, arguments = `scripts\startup_check.py --quiet`; the equivalent `schtasks`
@@ -185,7 +191,7 @@ This repository's own gates — five lines, and skipping one leaks release-level
 
 | Line | Command | Status |
 |------|---------|--------|
-| Unit / API | `python -m pytest tests -q` | 351 cases (350 passed + 1 skipped), ubuntu/windows/macos × py3.10–3.13 |
+| Unit / API | `python -m pytest tests -q` | 355 cases (354 passed + 1 skipped), ubuntu/windows/macos × py3.10–3.13 |
 | Install smoke | `python scripts/smoke_install.py` | Fresh venv: `pip install .` → console script → `selftest` → example `run` |
 | Sensitive scan | `python scripts/scan_sensitive.py` | Full tracked-file scan; also runs pre-commit (above), exit code 2 = cannot determine |
 | Self mutation | `metatest run --incremental --allow-commands` | Meta gate: mutation-testing our own tests |
@@ -324,7 +330,7 @@ scripts/            # gates and delivery: scan_sensitive / install_hooks / smoke
                     #   startup_check / unified_report / build_exe / make_icon / make_og_image
 examples/           # 6 runnable examples: python / c (CMake, gcc) / command / java (+ vitest frontend)
 metatest-landing/   # static landing site (home / console shots / docs / sample report, with og-image)
-tests/              # 351 cases: platform API, adapters, plugin security, repo hygiene, web API
+tests/              # 355 cases: platform API, adapters, plugin security, repo hygiene, web API
 docs/               # user documentation + screenshots
 ```
 
