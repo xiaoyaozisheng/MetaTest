@@ -43,7 +43,7 @@ def _ignore_matcher(patterns):
 def _link_kept(project_root: Path, dst: Path, keep) -> list:
     """keep 中的名字不参与 ignore；目录用 junction/symlink 链接而非复制。
 
-    动机（2026-12 FlowWeld 实测）：JS 项目的 node_modules 动辄数百 MB，
+    动机（2026-12 某 JS monorepo 项目实测）：JS 项目的 node_modules 动辄数百 MB，
     每个变异体全量拷贝不可行；但不带依赖沙箱里 vitest.config 的
     `import from "vitest/config"` 会 ERR_MODULE_NOT_FOUND。链接是零拷贝解：
     变异发生在沙箱内的源码上，依赖经链接只读引用，rmtree 清理时只删链接

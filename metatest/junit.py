@@ -43,7 +43,7 @@ def parse_junit(path) -> JunitSummary:
     """解析 JUnit XML 文件。文件损坏时抛出 ValueError。
 
     计数优先级：根元素聚合属性 → testsuite 属性求和 → 逐用例统计兜底。
-    path 为目录时自动发现其中的 XML 文件（2026-12 XaioyaoZisheng 实测踩坑：
+    path 为目录时自动发现其中的 XML 文件（2026-12 某 Java+Vue 全栈项目实测踩坑：
     java 适配器的 junit_path 是 surefire-reports 目录，Windows 上 ET.parse
     一个目录抛 PermissionError，导致 verify 全过的轮次被误判 platform_error）。
     """

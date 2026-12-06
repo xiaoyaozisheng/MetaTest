@@ -64,9 +64,9 @@ _OTHER_LANG_ROOT_MARKERS = (
 
 
 def _root_is_js_ts(root: Path) -> bool:
-    """根目录是否应按 JS/TS 仓库对待（2026-12 FlowWeld 实测驱动）。
+    """根目录是否应按 JS/TS 仓库对待（2026-12 某 JS monorepo 项目实测驱动）。
 
-    FlowWeld（npm workspaces + 根级 tests/）在旧逻辑下：python 靠「存在 tests/」
+    某 JS monorepo 项目（npm workspaces + 根级 tests/）在旧逻辑下：python 靠「存在 tests/」
     拿 40 分、c 靠 node_modules 深处的 .c 文件拿 30 分，10 分之差触发"歧义"拒绝，
     且提示语让 JS 项目去 --language java。根目录有 package.json 时，
     src/tests 布局信号不应再代表 Python/C。
@@ -183,7 +183,7 @@ def _score_candidates(root: Path) -> list:
 def _scan_subprojects(root: Path):
     """下探找子工程与无适配器的技术栈。
 
-    三路来源（FlowWeld 实测驱动，npm workspaces 是两层结构，通用一层扫描全漏）：
+    三路来源（某 JS monorepo 项目 实测驱动，npm workspaces 是两层结构，通用一层扫描全漏）：
     1. package.json 的 workspaces 字段 / pnpm-workspace.yaml —— 精确；
     2. 通用一层扫描（目录自带强标记）；
     3. 顶层目录无标记但其直接子目录有 package.json —— 二层 peek。

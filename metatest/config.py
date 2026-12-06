@@ -457,7 +457,7 @@ def _parse_verification(raw: dict) -> VerificationOptions:
 
 def load_config(path, project_root=None) -> ProjectConfig:
     """从 YAML 文件加载配置。path 为空时优先用 project_root 下的 metatest.yaml，
-    其次才是当前目录的——2026-12 XaioyaoZisheng 实测：单独给 --project-root 时
+    其次才是当前目录的——2026-12 某 Java+Vue 全栈项目实测：单独给 --project-root 时
     旧版仍锚定 CWD 找配置，报「配置文件不存在」。"""
     if path:
         path = Path(path)

@@ -55,7 +55,7 @@ class CAdapter(BaseAdapter):
             score += 50
         if (root / "Makefile").exists() or (root / "makefile").exists():
             score += 40
-        # 旧实现用 root.glob("**/*.c") 递归全仓库——FlowWeld（JS monorepo）靠
+        # 旧实现用 root.glob("**/*.c") 递归全仓库——某 JS monorepo 项目靠
         # node_modules 里 node-gyp 的 .c 文件白拿 30 分，制造虚假歧义。改为剪枝遍历
         if _has_c_sources(root):
             score += 30

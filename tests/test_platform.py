@@ -1248,7 +1248,7 @@ class TestInitLanguageDetection:
         assert "language: java" in yaml_text
         assert 'source_roots: ["src/main/java"]' in yaml_text
 
-    # ---- JS/TS 仓库识别（2026-12 FlowWeld 实测驱动）----
+    # ---- JS/TS 仓库识别（2026-12 某 JS monorepo 项目实测驱动）----
 
     @staticmethod
     def _js_ts_workspace(root):
@@ -1364,7 +1364,7 @@ class TestBaselineDiagnostics:
 
 
 class TestRunPositionalDirAndLock:
-    """CLI 可用性（2026-12 XaioyaoZisheng 实测反馈）：
+    """CLI 可用性（2026-12 某 Java+Vue 全栈项目实测反馈）：
 
     1) init 提示「metatest init backend」后用户会自然尝试 metatest run backend——
        旧版 run 不接受位置目录参数，报 unrecognized arguments。
@@ -1431,7 +1431,7 @@ class TestRunPositionalDirAndLock:
 
 
     def test_quality_accepts_positional_dir(self, tmp_path):
-        # 2026-12 XaioyaoZisheng 实测：run/verify 有位置目录后，用户对 quality/flaky
+        # 2026-12 某 Java+Vue 全栈项目实测：run/verify 有位置目录后，用户对 quality/flaky
         # 会敲同样形态；旧版还暴露 --project-root 不影响配置解析（锚定 CWD）的缺陷。
         proj = self._make_sub_project(tmp_path)
         proc = self._run_cli(["quality", "proj"], tmp_path)

@@ -25,6 +25,9 @@ target/
 build/
 cmake-build-*/
 
+# 前端依赖（示例/官网的 node_modules 一律不入库）
+node_modules/
+
 # IDE
 .idea/
 .vscode/
@@ -44,3 +47,31 @@ external/
 # 历史残留（与 MetaTest 无关）
 cloud-deploy-guide/
 *.metatest-run.log
+
+# ===== 公开/私有边界：以下内容一律不入库 =====
+# 环境变量与本地私有配置
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+metatest.local.yaml
+
+# 密钥、证书、私钥
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+
+# 包管理器凭据
+.npmrc
+.pypirc
+.netrc
+credentials*
+
+# 本地日志与调试产物
+*.log

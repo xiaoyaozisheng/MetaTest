@@ -171,7 +171,7 @@ class TestCacheKeyTestsFingerprint:
 class TestCacheIncrementalSave:
     """回归：缓存必须增量落盘，不能只在 run 结束时保存一次。
 
-    2026-12 实测踩坑：XaioyaoZisheng 287 变异体评估跑到 233/287 时进程被杀，
+    2026-12 实测踩坑：某 Java+Vue 全栈项目 287 变异体评估跑到 233/287 时进程被杀，
     因 cache.save() 只在 run 末尾调用，233 个判定全部丢失、评估从头重来。
     """
 
@@ -249,7 +249,7 @@ class TestCacheIncrementalSave:
 
 
 class TestCompileFailErrorCached:
-    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 XaioyaoZisheng 实测）。
+    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 某 Java+Vue 全栈项目实测）。
 
     287 体里 6 个编译失败变异体每次重跑都重新执行（约 1 分钟浪费），
     因为 _CACHEABLE 不含 ERROR。编译失败是确定性结果，应缓存；
@@ -324,7 +324,7 @@ class TestReportQualityDict:
 
 
 class TestCompileFailErrorCached:
-    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 XaioyaoZisheng 实测）。
+    """回归：编译失败的 ERROR 判定必须进缓存（2026-12 某 Java+Vue 全栈项目实测）。
 
     287 体里 6 个编译失败变异体每次重跑都重新执行（约 1 分钟浪费），
     因为 _CACHEABLE 不含 ERROR。编译失败是确定性结果，应缓存；
@@ -399,7 +399,7 @@ class TestReportQualityDict:
 
 
 class TestJunitDirParse:
-    """回归：parse_junit 必须接受目录路径（2026-12 XaioyaoZisheng 实测踩坑）。
+    """回归：parse_junit 必须接受目录路径（2026-12 某 Java+Vue 全栈项目实测踩坑）。
 
     java 适配器的 junit_path 是 surefire-reports 目录；verify 的轮次二次解析
     把目录直接传给 parse_junit，Windows 上 ET.parse(目录) 抛 PermissionError，

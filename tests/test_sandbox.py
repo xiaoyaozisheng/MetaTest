@@ -76,7 +76,7 @@ class TestSandboxCopy:
 class TestSandboxKeep:
     """sandbox.keep：目录用 junction/symlink 零拷贝链接进沙箱。
 
-    背景（2026-12 FlowWeld 实测）：JS 项目 node_modules 数百 MB，每个变异体
+    背景（2026-12 某 JS monorepo 项目实测）：JS 项目 node_modules 数百 MB，每个变异体
     全量拷贝不可行；不链接则沙箱里 vitest.config 的 `import from
     'vitest/config'` 直接 ERR_MODULE_NOT_FOUND。
     """
