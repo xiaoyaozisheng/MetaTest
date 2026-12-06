@@ -86,22 +86,34 @@ def _invoke_register(module, ctx, label: str) -> bool:
             label, required, __version__,
         )
         return False
-    if not hasattr(module, "register"):
+    register = getattr(module, "register", None)
+    if register is None:
         logger.warning("插件 %s 未定义 register(ctx)，已跳过", label)
         return False
+    if not callable(register):
+        logger.warning("插件 %s 的 register 不是可调用对象，已跳过", label)
+        return False
     try:
-        module.register(ctx)
-    except Exception as e:  # noqa: BLE001 —— 插件失败不致命
+        register(ctx)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 —— 插件失败不致命
+        # SystemExit 单独兜住：插件在模块级调用 sys.exit() 会把宿主进程带走，
+        # 与「任何单个插件失败只告警」的承诺冲突（KeyboardInterrupt 仍向上传播）。
         logger.warning("注册插件 %s 失败: %s", label, e)
         return False
     return True
 
 
-def load_plugins(config=None, extra_dirs=()) -> list:
-    """加载所有插件，返回已加载模块名列表。任何单个插件失败仅告警不致命。"""
+def load_plugins(config=None, extra_dirs=(), allow_config_dirs: bool = True) -> list:
+    """加载所有插件，返回已加载模块名列表。任何单个插件失败仅告警不致命。
+
+    ``allow_config_dirs`` 是安全边界：``metatest.yaml`` 的 ``plugins.dirs`` 属于
+    仓库内容，仓库无法自我授权执行代码。调用方须传入信任判定结果（
+    ``commands_allowed``），不可信时跳过配置里的目录（仅告警），CLI 显式
+    ``--plugin-dir`` 仍照常加载（那是用户当前会话的显式动作）。
+    """
     ctx = PluginContext()
     loaded = []
-    # 1. entry points
+    # 1. entry points（来自已安装分发包：用户主动安装，视为可信）
     try:
         from importlib.metadata import entry_points
 
@@ -111,17 +123,31 @@ def load_plugins(config=None, extra_dirs=()) -> list:
                 module = ep.load()
                 if _invoke_register(module, ctx, f"entry_point:{ep.name}"):
                     loaded.append(f"entry_point:{ep.name}")
-            except Exception as e:
+            except (Exception, SystemExit) as e:
                 logger.warning("加载插件 %s 失败: %s", ep.name, e)
     except Exception as e:
         logger.warning("扫描 entry point 插件失败: %s", e)
 
-    # 2. 本地目录
-    dirs = list(extra_dirs)
-    if config is not None:
-        dirs.extend(config.plugins.get("dirs") or [])
-    for d in dirs:
+    # 2. CLI 显式目录
+    for d in list(extra_dirs):
         for module, path in _load_dir(Path(d)):
+            if _invoke_register(module, ctx, str(path)):
+                loaded.append(f"dir:{getattr(module, '__name__', d)}")
+
+    # 3. 配置里的目录（受信任约束；相对路径锚定项目根，不锚定 CWD）
+    cfg_dirs = list((config.plugins.get("dirs") or [])) if config is not None else []
+    if cfg_dirs and not allow_config_dirs:
+        logger.warning(
+            "配置 plugins.dirs 含 %d 个目录，但当前配置不可信，已跳过；"
+            "确认后再执行 metatest allow（或 CI 用 METATEST_ALLOW_COMMANDS=1）",
+            len(cfg_dirs),
+        )
+        cfg_dirs = []
+    base = Path(getattr(config, "project_root", None) or Path.cwd())
+    for d in cfg_dirs:
+        p = Path(d)
+        resolved = p if p.is_absolute() else (base / p)
+        for module, path in _load_dir(resolved):
             if _invoke_register(module, ctx, str(path)):
                 loaded.append(f"dir:{getattr(module, '__name__', d)}")
     return loaded
@@ -132,22 +158,37 @@ def _load_dir(d: Path):
     if not d.exists():
         logger.warning("插件目录不存在: %s", d)
         return
+    if not d.is_dir():
+        logger.warning("插件路径不是目录: %s", d)
+        return
     for path in sorted(d.iterdir()):
         if path.name.startswith("_") or path.name.startswith("."):
+            continue
+        # 符号链接可指向仓库外/系统目录，加载它等于绕过「插件目录」边界
+        if path.is_symlink():
+            logger.warning("跳过符号链接插件: %s", path)
             continue
         try:
             if path.is_file() and path.suffix == ".py":
                 yield _import_file(path), path
             elif path.is_dir() and (path / "__init__.py").exists():
                 yield _import_file(path / "__init__.py", module_name=f"mt_plugin_{path.name}"), path
-        except Exception as e:  # noqa: BLE001 —— 坏插件不拖垮平台
+        except (Exception, SystemExit) as e:  # noqa: BLE001 —— 坏插件不拖垮平台
             logger.warning("导入插件 %s 失败: %s", path, e)
 
 
 def _import_file(path: Path, module_name: str | None = None):
     name = module_name or f"mt_plugin_{path.stem}_{abs(hash(str(path))) % 10000}"
     spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"无法为插件创建模块规格: {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        # 导入失败（含插件模块级 sys.exit）要把半成品模块从 sys.modules 摘掉，
+        # 否则后续同名导入会拿到损坏模块。
+        sys.modules.pop(name, None)
+        raise
     return module

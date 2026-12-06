@@ -673,7 +673,14 @@ def cmd_plugins(args, out: Output) -> int:
     if cfg_path.exists():
         from metatest.plugins import load_plugins
 
-        loaded = load_plugins(load_config(cfg_path))
+        cfg = load_config(cfg_path)
+        trusted = commands_allowed(cfg, False)
+        if not trusted and (cfg.plugins.get("dirs") or []):
+            out.important(
+                "配置里的 plugins.dirs 未加载：当前配置不可信，仓库内容无法自我授权执行代码。\n"
+                "  确认插件来源后：metatest allow（或 METATEST_ALLOW_COMMANDS=1）"
+            )
+        loaded = load_plugins(cfg, allow_config_dirs=trusted)
         out(f"已加载插件: {loaded or '（无）'}")
     customs = custom_python_operators()
     if customs:
