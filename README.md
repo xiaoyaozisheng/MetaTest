@@ -1,14 +1,33 @@
-# MetaTest
+# MetaTest（Python · 变异测试 · 元测试自检）
 
-**测试有效性评估与元测试平台** —— 变异测试驱动的测试有效性评估 + 元测试自检 + 多语言适配器协议。
+<p align="center">
+  <a href="https://github.com/xiaoyaozisheng/MetaTest/actions/workflows/metatest.yml"><img src="https://img.shields.io/github/actions/workflow/status/xiaoyaozisheng/MetaTest/metatest.yml?branch=main&label=CI&style=flat-square" alt="CI"></a>
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT">
+  <img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue?style=flat-square" alt="Python 3.10–3.13">
+  <img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="0.1.0">
+  <img src="https://img.shields.io/badge/selftest-17%20benchmarks-brightgreen?style=flat-square" alt="17 benchmarks">
+  <img src="https://img.shields.io/badge/tests-351-lightgrey?style=flat-square" alt="351 tests">
+</p>
 
-普通测试工具回答"产品有没有 bug"。MetaTest 回答三个更上层的问题：
+<p align="center">
+  <a href="README.en.md">English</a> · <b>简体中文</b>
+</p>
 
-1. **现有测试套件是否有效？** 测试通过不代表测试能发现问题（变异测试）。
-2. **测试套件质量是否在退化？** 覆盖率、断言强度、flaky、冗余需要持续评估。
-3. **测试工具本身是否可信？** 用已知答案的基准项目验证平台自身判断是否正确（元测试自检，`metatest selftest`）。
+**一句话定位**：测试通过 ≠ 测试有效。MetaTest 用变异测试量化「现有测试到底能发现多少问题」，再用已知答案的基准证明这个量化本身可信；结论直接变成 CI 退出码。
 
-对应 PRD 的核心概括：**一个平台、三类能力（变异测试 / 测试质量分析 / CI 集成）、一个差异点（元测试自检）**。
+对源码注入微小变异（`>` → `>=`、删除语句、替换返回值），拿现有测试去杀：杀得掉说明真测到了，杀不掉就是漏测，报告给出具体代码位置与上下文。在此之上叠加 flaky / 弱断言 / 重复检测、17 个已知答案基准的元测试自检，以及 Python / C / Java / 命令级四类适配器——一个平台同时回答「测试有效吗、在退化吗、工具本身可信吗」。
+
+| 文档 | 内容 | 读者 |
+|------|------|------|
+| [快速上手](docs/getting-started.md) | 安装、核心概念、第一次运行、结果怎么读、FAQ | 使用者 |
+| 本文档（README） | 定位、命令、判定语义、架构、安全边界 | 开发者 |
+| [English](README.en.md) | English overview and quick start | Developers |
+| [配置说明](docs/configuration.md) | `metatest.yaml` 全字段、解释器绑定、布局推断 | 使用者 / 运维 |
+| [CLI 说明](docs/cli.md) | 全部子命令、参数、退出码约定 | 使用者 |
+| [适配器与插件](docs/adapters.md) | Python/C/Java/命令级接入、插件契约与安全边界 | 扩展开发者 |
+| [CI 集成与发布门禁](docs/ci.md) | Actions / GitLab 模板、五条发布前门禁线 | 运维 |
+| [本地控制台](docs/web-console.md) | 六页界面、SSE 实时日志、单文件 exe | 使用者 |
+| [限制与边界](docs/limitations.md) | 已知短板与不适用场景（先读再评估） | 评估者 |
 
 ---
 
@@ -308,7 +327,9 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
   插件里 `sys.exit()` 之类的自杀式写法不会把宿主进程带走；
 - 所有测试命令在独立沙箱目录中执行，不污染工作区，超时后强制终止进程树。
 
-## 文档
+## 全部文档
+
+上半部分的表格是「按角色入口」，这里是完整索引：
 
 - [快速上手](docs/getting-started.md)（精简版：概念、上手、结果解读、FAQ）
 - [验收记录](docs/acceptance.md)（对照 PRD 第 11 节逐项验证）
