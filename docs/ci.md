@@ -94,11 +94,16 @@ metatest-gate:
 
 | 线 | 命令 | 抓什么 |
 |----|------|--------|
-| 单元/接口 | `python -m pytest tests -q`（ubuntu/windows/macos × py3.10–3.13） | 功能、跨平台路径与并发 |
+| 单元/接口 | `python -m pytest tests -q`（ubuntu/windows/macos × py3.10–3.13，装 `.[dev,c]`） | 功能、跨平台路径与并发 |
 | 安装冒烟 | `python scripts/smoke_install.py --skip-run` | 打包漏文件、entry point 失效、干净环境 selftest |
 | 敏感信息 | `python scripts/scan_sensitive.py` | 本机路径、密钥格式、内部代号、误跟踪产物 |
 | 自身变异 | `metatest run --incremental --allow-commands` | 测试有效性回归（元测试门禁） |
 | 行覆盖率 | `pytest --cov=metatest --cov-fail-under=73` | 核心模块回归下限（当前基线 75%） |
+
+CI 里测试作业装的是 `.[dev,c]`：`c` 是 C 变异器的 tree-sitter 后端，**必须真跑一遍**，
+否则只有词法回退路径被验证。只想跑回退后端的环境用 `.[dev]` 即可——两个后端用例
+会用 `importorskip` 跳过，但显式写 `backend="tree_sitter"` 又没装依赖时会报
+「请装 `metatest[c]`」而不是裸 ImportError。
 
 覆盖率地板值刻意设得保守（基线 75% → 地板 73%），只用来拦「大幅塌方」；核心模块
 现状：`engine` 89%、`sandbox` 85%、`junit` 90%，`mutators/rule_mutator.py` 68% 是

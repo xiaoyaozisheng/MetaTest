@@ -177,8 +177,11 @@ class TestPackagedFixtureData:
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    # 显式 utf-8：git 与钩子都输出 UTF-8，Windows runner 默认按 cp1252 解码，
+    # 中文提示会变成乱码（甚至解码异常），断言就永远匹配不上。
     return subprocess.run(
-        ["git", *args], cwd=str(repo), capture_output=True, text=True, check=check,
+        ["git", *args], cwd=str(repo), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", check=check,
     )
 
 
@@ -253,16 +256,18 @@ class TestPreCommitHook:
         shutil.copytree(ROOT / ".githooks", git_repo / ".githooks")
         install = subprocess.run(
             [sys.executable, str(git_repo / "scripts" / "install_hooks.py")],
-            cwd=str(git_repo), capture_output=True, text=True, check=True,
+            cwd=str(git_repo), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", check=True,
         )
-        assert "已启用" in install.stdout
+        assert "已启用" in (install.stdout or ""), f"安装器输出异常：{install.stdout!r}"
         assert _git(git_repo, "config", "core.hooksPath").stdout.strip() == ".githooks"
 
         (git_repo / "notes.md").write_text("home: C:/Users/bob/Desktop/x\n", encoding="utf-8")
         _git(git_repo, "add", "notes.md")
         blocked = _git(git_repo, "commit", "-m", "bad", check=False)
-        assert blocked.returncode != 0
-        assert "提交被拦截" in blocked.stderr + blocked.stdout
+        blocked_out = (blocked.stdout or "") + (blocked.stderr or "")
+        assert blocked.returncode != 0, f"钩子没有拦住提交：{blocked_out[:800]}"
+        assert "提交被拦截" in blocked_out, f"拦截提示缺失：{blocked_out[:800]}"
 
         bypass = _git(git_repo, "commit", "--no-verify", "-m", "bad", check=False)
         assert bypass.returncode == 0, bypass.stderr

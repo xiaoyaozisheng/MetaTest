@@ -399,15 +399,24 @@ C_SAMPLE = (
 )
 
 
+def _c_mutator(backend: str = "tree_sitter"):
+    """构造 C 变异器；tree_sitter 缺可选依赖时跳过。
+
+    `importorskip` 只认「模块不存在」：部分安装（有 tree_sitter 没 tree_sitter_c）
+    或依赖自身导入报错仍会变成失败——所以两个包都查，别让 CI 装上半个依赖就红。
+    """
+    if backend == "tree_sitter":
+        pytest.importorskip("tree_sitter", reason="需要可选依赖 metatest[c]")
+        pytest.importorskip("tree_sitter_c", reason="需要可选依赖 metatest[c]")
+    from metatest.mutators.c_mutator import CMutator
+
+    return CMutator(backend=backend)
+
+
 class TestCMutator:
     @pytest.mark.parametrize("backend", ["tree_sitter", "fallback"])
     def test_relational_and_arithmetic(self, backend):
-        pytest.importorskip("tree_sitter") if backend == "tree_sitter" else None
-        from metatest.mutators.c_mutator import CMutator
-
-        m = CMutator(backend=backend)
-        if backend == "tree_sitter" and not m._ts:
-            pytest.skip("tree-sitter 未安装")
+        m = _c_mutator(backend)
         specs = m.generate_for_file("src/calc.c", C_SAMPLE,
                                     ["relational", "arithmetic", "boolean_negation"])
         assert any(s.operator == "arithmetic" and s.original == "+" and s.mutated == "-"
@@ -424,11 +433,7 @@ class TestCMutator:
         assert all(s.lineno > 2 for s in specs)
 
     def test_condition_and_loop(self):
-        from metatest.mutators.c_mutator import CMutator
-
-        m = CMutator(backend="tree_sitter")
-        if not m._ts:
-            pytest.skip("tree-sitter 未安装")
+        m = _c_mutator()
         src = C_SAMPLE + (
             "int sum_to(int n) {\n"
             "    int total = 0;\n"
@@ -443,13 +448,32 @@ class TestCMutator:
         assert any(s.operator == "condition_constant" for s in specs)
 
     def test_no_exception_removal_for_c(self):
-        from metatest.mutators.c_mutator import CMutator
-
-        m = CMutator(backend="tree_sitter")
-        if not m._ts:
-            pytest.skip("tree-sitter 未安装")
+        m = _c_mutator()
         specs = m.generate_for_file("src/calc.c", C_SAMPLE, ["exception_removal"])
         assert specs == []
+
+    def test_explicit_tree_sitter_backend_without_extra_is_actionable(self, monkeypatch):
+        """显式指定 tree_sitter 但没装可选依赖：报可操作的错，而不是裸 ImportError。
+
+        CI 只装 `.[dev]` 时这两个用例曾是「ModuleNotFoundError 直接炸」，把 6 个
+        测试作业连带覆盖率门禁一起弄红；`backend="auto"` 仍应静默回退词法后端。
+        """
+        import builtins
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name in ("tree_sitter", "tree_sitter_c"):
+                raise ModuleNotFoundError(f"No module named {name!r}")
+            return real_import(name, *args, **kwargs)
+
+        from metatest.mutators.c_mutator import CMutator
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        with pytest.raises(ConfigError, match=r"metatest\[c\]"):
+            CMutator(backend="tree_sitter")
+        # auto 不报错，安静回退
+        assert CMutator(backend="auto").backend == "fallback"
 
 
 # ---------------------------------------------------------------------------
@@ -904,12 +928,7 @@ class TestEngineTagging:
     @pytest.mark.parametrize("backend", ["tree_sitter", "fallback"])
     def test_c_masked_regions_immunity(self, backend):
         """字符串/注释/宏区域内不得产生任何变异体（两种后端都要过）。"""
-        pytest.importorskip("tree_sitter") if backend == "tree_sitter" else None
-        from metatest.mutators.c_mutator import CMutator
-
-        m = CMutator(backend=backend)
-        if backend == "tree_sitter" and not m._ts:
-            pytest.skip("tree-sitter 未安装")
+        m = _c_mutator(backend)
         specs = m.generate_for_file("src/calc.c", C_MASKED_SAMPLE,
                                     ["relational", "arithmetic", "boolean_negation", "boundary_value"])
         assert specs, "应至少在真实代码区产生变异"

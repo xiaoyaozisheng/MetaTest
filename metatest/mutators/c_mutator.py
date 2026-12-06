@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from metatest.errors import ConfigError
 from metatest.mutators.base import (
     Mutation,
     Mutator,
@@ -451,7 +452,11 @@ class CMutator(Mutator):
             except Exception:
                 self._ts = False
                 if backend == "tree_sitter":
-                    raise
+                    # 显式要求 tree_sitter 却装不上：说清楚怎么装，别甩裸 ImportError
+                    raise ConfigError(
+                        "C 变异器的 tree-sitter 后端不可用（可选依赖未安装）："
+                        "pip install \"metatest[c]\"；或把 backend 设为 auto 使用词法回退后端。"
+                    ) from None
         else:
             self._ts = False
 
