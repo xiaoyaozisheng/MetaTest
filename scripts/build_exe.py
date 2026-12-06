@@ -1,10 +1,10 @@
-"""一键打包 MetaTest 控制台为单文件可执行程序。
+"""一键打包 MetaTest 桌面版为单文件可执行程序（无控制台窗口）。
 
 用法：
     python scripts/build_exe.py            # 构建 dist/MetaTest.exe
     python scripts/build_exe.py --onedir   # 目录模式（启动更快，便于调试）
 
-依赖：pip install pyinstaller（本脚本会在缺失时提示安装命令）
+依赖：pip install pyinstaller pywebview（本脚本会在缺失时提示安装命令）
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def main() -> int:
     if out.exists():
         size_mb = out.stat().st_size / 1024 / 1024
         print(f"\n[done] {out}（{size_mb:.1f} MB）")
-        print(f"       双击运行，或命令行：\"{out}\" --port 8777")
+        print(f"       双击打开桌面窗口，或命令行：\"{out}\" --port 8777")
         return 0
     print("[done] 构建结束，但未找到产物，请检查上方日志", file=sys.stderr)
     return 1

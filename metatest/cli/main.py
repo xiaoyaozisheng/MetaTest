@@ -135,7 +135,7 @@ def _pid_alive(pid) -> bool:
 class _RunLock:
     """并发保护：同一项目同时只允许一个 metatest run。
 
-    背景（2026-12 XaioyaoZisheng 实测）：287 体评估跑到一半，若再从控制台或
+    背景（2026-12 某 Java+Vue 全栈项目实测）：287 体评估跑到一半，若再从控制台或
     第二个终端发起 run，会重复执行全部变异体并互相覆盖报告/缓存。锁文件带 pid，
     进程死亡自动识别为残留；atexit 保证正常退出即清理。
     """
@@ -414,6 +414,30 @@ def cmd_verify(args, out: Output) -> int:
     # 报告（独立 schema metatest/verify@1，不影响 metatest run 的 results.json）
     output_dir = Path(args.output_dir) if args.output_dir else root / ".metatest" / "verify"
     formats = tuple(args.formats.split(",")) if args.formats else ("json", "html")
+
+    # 基线对比（--baseline）：锁定口径为先读后写——auto 读的 verify.json
+    # 必须是上一次的结果，因此在本次 write_verify_reports 之前加载。
+    # 基线缺失/格式不符 → WARN 跳过，退出码不变（即使带 --fail-on-regression）。
+    if getattr(args, "baseline", None):
+        from metatest.core.baseline_diff import compare, load_baseline, regression_failures
+        from metatest.report.verify_report import verification_to_dict
+
+        bpath = output_dir / "verify.json" if args.baseline == "auto" else Path(args.baseline)
+        base_doc, warn = load_baseline(bpath)
+        if base_doc is None:
+            out(f"[baseline] WARN: {warn} —— 跳过对比，退出码不变")
+        else:
+            cur_doc = verification_to_dict(result)
+            comp = compare(base_doc, cur_doc, baseline_path=str(bpath))
+            result.baseline_comparison = comp
+            out(f"[baseline] 已对比基线: {bpath}"
+                f"（{comp['baseline'].get('generated_at', '?')} · mode {comp['baseline'].get('mode', '?')}）")
+            if args.fail_on_regression:
+                fails = regression_failures(comp, args.regression_threshold)
+                if fails:
+                    result.gate["passed"] = False
+                    result.gate.setdefault("failures", []).extend(fails)
+
     paths = write_verify_reports(result, output_dir, formats=formats)
 
     for line in terminal_summary(result):
@@ -421,6 +445,53 @@ def cmd_verify(args, out: Output) -> int:
     for p in sorted(paths.values()):
         out.important(f"报告: {p}")
     return exit_code_for(result)
+
+
+# ---------------------------------------------------------------------------
+# metatest doctor
+# ---------------------------------------------------------------------------
+
+
+def cmd_doctor(args, out: Output) -> int:
+    from metatest.core.doctor import clear_cache, run_doctor, summarize
+
+    if not _apply_dir_arg(args, out, "doctor"):
+        return EXIT_PLATFORM
+    checks, cfg = run_doctor(
+        args.config, project_root=args.project_root,
+        probe_run=args.probe_run, allow_commands=args.allow_commands,
+    )
+
+    if args.clear_cache and cfg is not None:
+        out.important(clear_cache(cfg, cfg.resolve_root()))
+        # 清缓存后重跑缓存健康度检查，让输出反映清理后的状态
+        from metatest.core.doctor import _cache_check
+
+        checks = [c for c in checks if c.id != "cache.health"]
+        checks.append(_cache_check(cfg, cfg.resolve_root()))
+
+    for c in checks:
+        out(f"[{c.level:4s}] {c.title}: {c.detail}".rstrip())
+        if c.fix:
+            out(f"        修复: {c.fix}")
+    n_fail, n_warn = summarize(checks)
+    out.important(f"诊断完成：{len(checks)} 项检查 · FAIL {n_fail} · WARN {n_warn}")
+
+    if args.json:
+        payload = {
+            "schema": "metatest/doctor@1",
+            "checks": [c.as_dict() for c in checks],
+            "fail": n_fail,
+            "warn": n_warn,
+        }
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(
+            json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        out(f"诊断 JSON: {args.json}")
+
+    if args.strict and n_fail > 0:
+        return EXIT_PLATFORM  # --strict：环境 FAIL → 退出码 2（环境问题≠质量结论，与"环境缺失"语义一致）；WARN 不失败
+    return EXIT_OK
 
 
 # ---------------------------------------------------------------------------
@@ -476,7 +547,7 @@ def cmd_selftest(args, out: Output) -> int:
 def _apply_dir_arg(args, out: Output, cmd: str) -> bool:
     """位置目录参数：metatest <cmd> backend ≙ --config backend/metatest.yaml --project-root backend。
 
-    2026-12 XaioyaoZisheng 实测：run/verify 有了位置目录后，用户对 flaky/quality
+    2026-12 某 Java+Vue 全栈项目实测：run/verify 有了位置目录后，用户对 flaky/quality
     会自然敲同样的形态；且 --project-root 单独给 quality 用时配置解析仍锚定 CWD，
     报「配置文件不存在」——必须把 config 一并指向目录。
     """
@@ -583,7 +654,9 @@ def cmd_report(args, out: Output) -> int:
 
 
 def cmd_plugins(args, out: Output) -> int:
-    from metatest.mutators.base import custom_python_operators
+    from metatest.mutators.base import custom_c_operators, custom_python_operators
+    from metatest.mutators import registered_strategies
+    from metatest.report import custom_report_formats
 
     if args.plugins_cmd == "template":
         src = Path(__file__).resolve().parent.parent / "plugins" / "templates" / "example_operator_plugin.py"
@@ -596,15 +669,24 @@ def cmd_plugins(args, out: Output) -> int:
     out(f"内置变异算子（{len(OPERATORS)} 个）:")
     for name, desc in OPERATORS.items():
         out(f"  {name:20s} {desc}")
-    customs = custom_python_operators()
-    if customs:
-        out(f"插件算子: {', '.join(sorted(customs))}")
     cfg_path = Path("metatest.yaml")
     if cfg_path.exists():
         from metatest.plugins import load_plugins
 
         loaded = load_plugins(load_config(cfg_path))
         out(f"已加载插件: {loaded or '（无）'}")
+    customs = custom_python_operators()
+    if customs:
+        out(f"插件算子（Python）: {', '.join(sorted(customs))}")
+    customs_c = custom_c_operators()
+    if customs_c:
+        out(f"插件算子（C）: {', '.join(sorted(customs_c))}")
+    strategies = registered_strategies()
+    if strategies:
+        out(f"插件变异策略: {', '.join(sorted(strategies))}")
+    formats = custom_report_formats()
+    if formats:
+        out(f"插件报告格式: {', '.join(sorted(formats))}")
     return EXIT_OK
 
 
@@ -762,7 +844,7 @@ def _validate_config_roots(text: str, target: Path, language: str) -> dict:
 def _report_unconclusive(detection, target: Path, out: Output) -> None:
     """探测拿不出结论时，把证据摆出来并给出可执行建议（不写盘）。
 
-    两个分支文案必须分开（2026-12 FlowWeld 实测：40 分触发的是"领先不足"，
+    两个分支文案必须分开（2026-12 某 JS monorepo 项目实测：40 分触发的是"领先不足"，
     旧文案却说"低于阈值 40"，数值自相矛盾误导用户）。
     """
     if detection.confidence == "none":
@@ -816,7 +898,7 @@ def cmd_init(args, out: Output) -> int:
         language = detection.language
         if language == "js_ts":
             # JS/TS 仓库：没有原生变异适配器，生成配置只会误导；
-            # 给出 command 适配器 + 规则化变异的接入路径（2026-12 FlowWeld 实测）
+            # 给出 command 适配器 + 规则化变异的接入路径（2026-12 某 JS monorepo 项目实测）
             out.important("[init] 检测到 JS/TS 仓库（根目录 package.json/tsconfig.json）。"
                           "MetaTest 暂无 JS/TS 原生变异适配器，不自动生成配置。")
             if detection.unsupported:
@@ -1124,9 +1206,31 @@ def build_parser() -> argparse.ArgumentParser:
                    help="N 轮复用同一沙箱目录（默认 sandbox_per_run=true 每轮独立）")
     p.add_argument("--output-dir", default=None, help="报告输出目录（默认 .metatest/verify）")
     p.add_argument("--formats", default=None, help="报告格式，逗号分隔: json,html")
+    p.add_argument("--baseline", default=None,
+                   help="基线 verify.json 路径，或 auto（读输出目录中上一次结果，先读后写）")
+    p.add_argument("--fail-on-regression", action="store_true",
+                   help="回归门禁：新增失败用例或变异得分下降超阈值 → 退出码 1"
+                        "（覆盖率下降/耗时变化默认只报告不门禁）")
+    p.add_argument("--regression-threshold", type=float, default=0.0,
+                   help="变异得分回归阈值（百分点，默认 0：任何下降都算，含 epsilon 防浮点噪声）")
     p.add_argument("--force", action="store_true", help="忽略 run.lock 并发锁")
     p.add_argument("--allow-commands", action="store_true", help="允许执行配置中的命令（安全边界）")
     p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("doctor", parents=[qv],
+                       help="运行时环境诊断：解释器/pytest-cov/JUnit 产出/覆盖率链路/缓存健康度")
+    common(p)
+    p.add_argument("dir", nargs="?", default=None,
+                   help="项目目录（含 metatest.yaml）；等价于 --config <dir>/metatest.yaml --project-root <dir>")
+    p.add_argument("--probe-run", action="store_true",
+                   help="在一次性沙箱实测一次基线测试，验证 JUnit/覆盖率产物链路"
+                        "（显式 opt-in；使用最小环境白名单，不继承会话敏感变量；沙箱用后即删）")
+    p.add_argument("--strict", action="store_true",
+                   help="任一 FAIL → 退出码 2（平台/环境错误，CI 前置检查；WARN 不失败）")
+    p.add_argument("--clear-cache", action="store_true", help="删除缓存文件后继续诊断")
+    p.add_argument("--json", default=None, help="诊断结果 JSON 输出路径")
+    p.add_argument("--allow-commands", action="store_true", help="允许执行配置中的命令（--probe-run 需要）")
+    p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("selftest", parents=[qv], help="元测试自检：运行已知答案基准项目，验证平台判断正确性")
     p.add_argument("--list", action="store_true", help="列出基准项目")

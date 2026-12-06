@@ -119,6 +119,31 @@ project:
 | `no_transfer_progress` | java | `-ntp` 关闭下载进度（默认 `true`，需 Maven 3.6.1+）；老版本置 `false` |
 | `coverage_xml` | 通用 | coverage.xml 路径（默认 `coverage.xml`，存在即做覆盖率×变异得分结合） |
 
+### verification（metatest verify：黑盒/白盒验证，全部字段可选）
+
+| 字段 | 默认 | 说明 |
+|------|------|------|
+| `mode` | `black` | `black`（外部行为验证）/ `white`（覆盖率+变异）/ `both`（共享 N 轮执行）；CLI `--mode` 覆盖 |
+| `runs` | `1` | 每模式重复执行轮数；CLI `--runs` 覆盖 |
+| `sandbox_per_run` | `true` | `false` 时 N 轮复用同一沙箱目录（black+runs 大时减少拷贝） |
+| `cases.source` | `suite` | `suite`（全量 test_cmd）/ `dir` / `file`（`paths` 作为测试目标）/ `list`（`ids_file` 用例 ID 清单）/ `dataset`（`dataset` 数据文件，注入 `METATEST_CASE_FILE`） |
+| `cases.seed` | `null` | 配置时注入 `METATEST_CASE_SEED`；平台自身不做随机重采样 |
+| `target.code` | `[]` | 源码 glob 列表，同时限定白盒覆盖率与变异范围 |
+| `target.runtime` | `null` | 只注入 `METATEST_TARGET` 环境变量给项目测试 |
+| `white_box.coverage.enabled` | `true` | white/both 模式下是否采集覆盖率 |
+| `white_box.coverage.command` | `null` | 自备覆盖率命令（沙箱执行一次，产出 cobertura XML/lcov） |
+| `white_box.coverage.xml` / `.lcov` | `null` | 既有产物路径，直接解析不执行 |
+| `white_box.coverage.min_line` / `.min_branch` | `null` | 覆盖率门禁 0-100；CLI `--min-line/--min-branch` 覆盖 |
+| `white_box.coverage.require_coverage` | `false` | 只在此处定义：true 且覆盖率 N/A → 门禁失败（coverage_unavailable）；默认 N/A 跳过覆盖率门禁并告警 |
+| `white_box.mutation.enabled` | `true` | CLI `--no-mutation` 覆盖 |
+| `white_box.mutation.operators` | `[]` | 空 = 全部算子 |
+| `gate.max_failures` | `0` | 失败用例数上限 |
+| `gate.min_pass_rate` | `100.0` | 通过轮次占比下限 0-100 |
+| `gate.fail_on_survived` | `false` | 默认 false：变异存活只展示得分，不参与门禁 |
+
+退出码优先级：存在 platform_error → 2；否则门禁失败 → 1；否则 0。
+完整语义（含锁定语义）、dataset 消费示例与执行矩阵见 [docs/verification.md](verification.md)。
+
 ## CI 环境变量覆盖（PRD FR-01）
 
 | 环境变量 | 覆盖 |
@@ -129,6 +154,8 @@ project:
 | `METATEST_TIMEOUT_SEC` | timeout_sec |
 | `METATEST_OUTPUT_DIR` | report.output_dir |
 | `METATEST_LANGUAGE` | language |
+| `METATEST_VERIFY_MODE` | verification.mode（black/white/both） |
+| `METATEST_VERIFY_RUNS` | verification.runs |
 | `METATEST_ALLOW_COMMANDS` | `1` 时允许执行不可信配置中的命令（CI 中显式允许） |
 
 ## 安全（信任判定逻辑）

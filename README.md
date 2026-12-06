@@ -92,6 +92,8 @@ metatest init [dir]                      # 生成 metatest.yaml（探测语言 +
 metatest run [--incremental --diff-ref main]   # 全量 / 增量变异评估
 metatest run --test-selection            # 测试关联筛选：只跑覆盖变异行的测试（仅 Python/pytest）
 metatest verify                          # 黑盒/白盒验证：用例级 pass/fail + 覆盖率 + 变异（--mode/--runs/--cases/--target）
+metatest verify --baseline auto          # 基线对比：新增失败 / 得分变化；--fail-on-regression 回归门禁
+metatest doctor [--probe-run]            # 运行时环境诊断：解释器 / pytest-cov / JUnit / 覆盖率链路 / 缓存
 metatest selftest [--list]               # 元测试自检
 metatest flaky --runs 3 --isolate        # flaky 检测 + 隔离分类（孤立 flaky vs 顺序依赖）
 metatest quality [--strict]              # 弱断言 / 重复测试 / flaky 分析
@@ -199,7 +201,7 @@ metatest/
 ├── adapters/       # python / c / java / command 适配器 + 插件注册
 ├── mutators/       # python AST、c tree-sitter、java 规则变异器
 ├── metatests/      # 已知答案基准项目库（17 个，见 docs/selftest.md）
-├── plugins/        # 插件加载与模板
+├── plugins/        # 插件加载与模板（四类扩展点：算子/适配器/变异策略/报告格式，版本兼容声明）
 ├── report/         # HTML / JSON / JUnit XML 报告
 └── web/            # 本地 Web 控制台：HTTP API + SSE 日志 + 前端静态资源
 ```
@@ -235,6 +237,7 @@ MetaTest 会执行 metatest.yaml 中配置的命令。信任判定原则：**仓
 
 ## 文档
 
+- [快速上手](docs/getting-started.md)（精简版：概念、上手、结果解读、FAQ）
 - [验收记录](docs/acceptance.md)（对照 PRD 第 11 节逐项验证）
 - [配置说明](docs/configuration.md)
 - [CLI 说明](docs/cli.md)

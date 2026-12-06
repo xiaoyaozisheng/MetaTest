@@ -340,7 +340,7 @@ class QualityReport:
 def quality_from_dict(data) -> Optional[QualityReport]:
     """从 results.json 的 quality dict 重建 QualityReport。
 
-    2026-12 XaioyaoZisheng 实测踩坑：cmd_report 把原始 dict 直接传给
+    2026-12 某 Java+Vue 全栈项目实测踩坑：cmd_report 把原始 dict 直接传给
     build_suggestions/html_report，按属性访问时抛
     AttributeError: 'dict' object has no attribute 'flaky_tests'。
     """
@@ -493,6 +493,7 @@ class VerificationResult:
     coverage: Optional[dict] = None                 # 见 coverage.py 返回结构；None = 未采集/N/A
     mutation: Optional[dict] = None                 # 变异摘要；None = 未执行
     case_snapshot: Optional[dict] = None            # 用例快照（IDs/dataset），覆盖率与黑盒共用
+    baseline_comparison: Optional[dict] = None      # --baseline 对比结果（见 core/baseline_diff.py）
     gate: dict = field(default_factory=lambda: {"passed": True, "failures": [],
                                                 "coverage_gate_skipped": False})
     duration_sec: float = 0.0

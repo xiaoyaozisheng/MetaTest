@@ -34,7 +34,7 @@ metatest init [dir] [--language python|c|java|command] [--force]
    npm/pnpm workspaces（`packages/db` 这类两层结构）会从 package.json 的 workspaces
    字段精确解析，不会漏报。
 
-**JS/TS 仓库识别**（FlowWeld 实测驱动）：根目录有 `package.json`/`tsconfig.json` 且
+**JS/TS 仓库识别**（某 JS monorepo 项目 实测驱动）：根目录有 `package.json`/`tsconfig.json` 且
 没有其它语言的强标记时，`src/`、`tests/` 这类语言无关的弱布局信号不再参与打分
 （旧逻辑曾把带 `tests/` 的 TS monorepo 判成 python、把 node_modules 深处的 .c 文件
 算作 C 证据）。识别为 JS/TS 后不自动生成配置，而是给出 command 适配器 +
@@ -162,6 +162,8 @@ metatest verify [dir] [--mode black|white|both] [--runs N] [--cases PATH]
                 [--target GLOB,...] [--runtime URL] [--no-mutation]
                 [--min-line PCT] [--min-branch PCT] [--require-coverage]
                 [--reuse-sandbox] [--output-dir DIR] [--formats json,html]
+                [--baseline PATH|auto] [--fail-on-regression]
+                [--regression-threshold PCT]
                 [--config ...] [--plugin-dir ...] [--allow-commands] [--force]
 ```
 
@@ -182,7 +184,37 @@ metatest verify [dir] [--mode black|white|both] [--runs N] [--cases PATH]
   白盒校验轮要求真实重跑，不复用任何缓存判定）。`both` 模式每次调用都会
   完整重跑全部变异体，大项目耗时与一次 `metatest run` 相当；只要变异得分
   可复用 `run` 的结果时，改用 `--mode black` 或 `--no-mutation` 可大幅提速。
+- `--baseline PATH|auto`：与上一次结果对比（auto = 输出目录中上一次的
+  verify.json，**先读后写**）。报告新增 `baseline_comparison` 段：新增失败用例
+  （基线不存在 → `new`，由通过转失败 → `regressed`）、本次修复、通过率/覆盖率/
+  变异得分变化、新增存活变异。基线缺失或格式不符 → WARN 跳过，退出码不变。
+- `--fail-on-regression`：回归门禁，**只认两类**——新增失败用例、变异得分下降
+  超过 `--regression-threshold`（默认 0，浮点比较含 epsilon）。覆盖率下降与
+  耗时变化只报告不门禁。触发 → 退出码 `1`（原因码 `regression_new_failure` /
+  `regression_mutation_score`）。
 - 完整语义（含锁定语义）、dataset 消费示例与执行矩阵见 [docs/verification.md](verification.md)。
+
+## metatest doctor（环境诊断）
+
+```bash
+metatest doctor [dir] [--probe-run] [--strict] [--clear-cache] [--json PATH]
+                [--allow-commands] [--config ...]
+```
+
+检查 precheck 覆盖不到的**运行时环境**：配置加载与信任状态、语言工具链
+（Python 用项目配置口径的解释器探测 pytest / pytest-cov；javac 捕获 stderr；
+gcc）、JUnit 输出配置、覆盖率产物链路、缓存健康度。每项输出 `OK / WARN / FAIL`
+与修复命令（如 `<解释器> -m pip install pytest-cov`，避免装错环境）。
+
+- 级别语义：pytest-cov 缺失在 black 上下文 → WARN，verify 白盒上下文 → FAIL；
+  coverage.command 未配置 → WARN，`--probe-run` 实测后仍无产物 → FAIL；
+  缓存损坏/版本不兼容 → WARN（不判 FAIL）。
+- `--strict`：任一 FAIL → 退出码 `2`（**平台/环境错误**——环境问题不是质量结论，
+  与退出码表中「环境缺失」归 2 的语义一致；WARN 不失败）。默认诊断退出码恒 `0`。
+- `--probe-run`：显式 opt-in，在一次性沙箱实跑一次基线测试验证 JUnit/覆盖率
+  产物链路。使用最小环境白名单（不继承会话中的敏感变量），沙箱用后即删。
+  需要信任（`--allow-commands` 或 `metatest allow`）。
+- `--json`：输出 schema `metatest/doctor@1` 的诊断结果。
 
 ## metatest flaky
 

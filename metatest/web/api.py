@@ -188,7 +188,10 @@ def project_info(path: str) -> dict:
         "config": None,
         "config_text": None,
         "last_report": None,
+        "last_verify": None,
+        "verification": None,
         "report_dir": str(root / ".metatest" / "report"),
+        "verify_dir": str(root / ".metatest" / "verify"),
         "has_git": (root / ".git").exists(),
     }
     if cfg_path.exists():
@@ -219,12 +222,22 @@ def project_info(path: str) -> dict:
             info["language"] = cfg.language
             info["trusted"] = commands_allowed(cfg, False)
             info["report_dir"] = str(root / cfg.report.output_dir)
+            v = cfg.verification
+            info["verification"] = {
+                "mode": v.mode,
+                "runs": v.runs,
+                "coverage_enabled": v.coverage.enabled,
+                "mutation_enabled": v.mutation.enabled,
+                "cases_source": v.cases.source,
+                "target_code": list(v.target.code),
+            }
         except Exception as e:  # 配置写错时也要能在界面上看到原因
             info["config_error"] = str(e)
 
         last = _read_results(Path(info["report_dir"]))
         if last:
             info["last_report"] = last
+        info["last_verify"] = _read_verify(root)
     return info
 
 
@@ -251,6 +264,42 @@ def _read_results(report_dir: Path) -> dict | None:
             ("json", "results.json"), ("html", "report.html"), ("junit", "mutation_junit.xml")
         ) if (Path(report_dir) / f).exists()},
     }
+
+
+def _read_verify(root: Path) -> dict | None:
+    """最近一次黑盒/白盒验证的摘要（完整文档走 GET /api/verify）。"""
+    p = Path(root) / ".metatest" / "verify" / "verify.json"
+    if not p.exists():
+        return None
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    s = doc.get("summary", {})
+    return {
+        "generated_at": doc.get("generated_at"),
+        "mtime": p.stat().st_mtime,
+        "mode": doc.get("mode"),
+        "runs": doc.get("runs"),
+        "cases_total": s.get("cases_total"),
+        "cases_passed": s.get("cases_passed"),
+        "cases_failed": s.get("cases_failed"),
+        "cases_skipped": s.get("cases_skipped"),
+        "pass_rate": s.get("pass_rate"),
+        "gate": doc.get("gate"),
+        "coverage": doc.get("coverage"),
+        "mutation": doc.get("mutation"),
+    }
+
+
+def verify_doc(path: str) -> dict | None:
+    """读取项目最近一次 verify.json 全文（用于界面明细）。"""
+    root = Path(path).expanduser().resolve()
+    p = root / ".metatest" / "verify" / "verify.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +483,64 @@ def quality_collector(out_file: Path):
         except (OSError, ValueError):
             return None
     return _collect
+
+
+def build_verify_argv(root: Path, opts: dict) -> tuple[list, str]:
+    """组装黑盒/白盒验证命令（界面选项 → CLI 参数，语义与 metatest verify 一致）。"""
+    cfg_path = root / CONFIG_FILE_NAME
+    verify_dir = root / ".metatest" / "verify"
+    argv = [
+        "verify",
+        "--config", str(cfg_path),
+        "--project-root", str(root),
+        "--output-dir", str(verify_dir),
+        "--formats", "json,html",
+    ]
+    if _opt(opts, "allow_commands", "allowCommands"):
+        argv.append("--allow-commands")
+    mode = str(_opt(opts, "mode", default="") or "").strip().lower()
+    if mode in ("black", "white", "both"):
+        argv += ["--mode", mode]
+    runs = _as_int(_opt(opts, "runs"))
+    if runs:
+        argv += ["--runs", str(max(1, runs))]
+    cases = str(_opt(opts, "cases", default="") or "").strip()
+    if cases:
+        argv += ["--cases", cases]
+    target = str(_opt(opts, "target", default="") or "").strip()
+    if target:
+        argv += ["--target", target]
+    if _opt(opts, "no_mutation", "noMutation"):
+        argv.append("--no-mutation")
+    for flag, value in (
+        ("--min-line", _as_float(_opt(opts, "min_line", "minLine"))),
+        ("--min-branch", _as_float(_opt(opts, "min_branch", "minBranch"))),
+    ):
+        if value is not None:
+            argv += [flag, str(value)]
+    if _opt(opts, "require_coverage", "requireCoverage"):
+        argv.append("--require-coverage")
+    if _opt(opts, "reuse_sandbox", "reuseSandbox"):
+        argv.append("--reuse-sandbox")
+    return argv, str(verify_dir)
+
+
+def verify_collector(out_file: Path):
+    def _collect(job):
+        try:
+            return json.loads(Path(out_file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    return _collect
+
+
+def verify_report_file(root: Path, name: str) -> Path:
+    """只允许读取项目 .metatest/verify 目录内的文件（防止路径穿越）。"""
+    base = (root / ".metatest" / "verify").resolve()
+    target = (base / name).resolve()
+    if not str(target).startswith(str(base)) or not target.is_file():
+        raise MetaTestError("验证报告不存在")
+    return target
 
 
 def report_file(root: Path, name: str) -> Path:

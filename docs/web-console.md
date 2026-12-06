@@ -1,23 +1,31 @@
 # 本地 Web 控制台（软件化交付）
 
-MetaTest 除了 CLI，还提供一个**本地浏览器控制台**：不用记命令，打开界面就能选项目、
+MetaTest 除了 CLI，还提供一个**本地控制台**：不用记命令，打开界面就能选项目、
 跑变异评估、看漏测位置、做质量分析和元测试自检。控制台与 CLI **共用同一套引擎与判定
 语义**，看到的分数、状态、报告与命令行完全一致。
 
+交付形态有两种，界面完全相同：
+
+* **桌面窗口版**（推荐）：原生窗口内嵌控制台，双击即用，不打开浏览器；
+* **浏览器版**：`metatest ui` 启动服务并打开默认浏览器，便于调试或多标签查看。
+
 ```
 ┌─ 启 动 ────────────────────────────────────────────────┐
-│  metatest ui                    # 已 pip install 时     │
-│  python -m metatest.web         # 源码目录下            │
+│  metatest ui --desktop          # 桌面窗口（推荐）      │
+│  metatest ui                    # 浏览器界面            │
+│  metatest-desktop               # 已 pip install 时     │
 │  双击 MetaTest.exe              # 打包版（见下）        │
 └────────────────────────────────────────────────────────┘
 ```
 
-默认只监听 `127.0.0.1`，自动挑选 8777 起的空闲端口，并自动打开浏览器。
+两种模式都只监听 `127.0.0.1`，自动挑选 8777 起的空闲端口。桌面窗口关闭即退出，
+服务随之停止；窗口组件不可用时自动退回浏览器模式。
 
 | 参数 | 说明 |
 |------|------|
 | `--port N` | 指定端口（默认自动选择） |
 | `--host H` | 监听地址（默认 `127.0.0.1`，不建议改） |
+| `--desktop` | 以原生桌面窗口打开（需要 `pip install "metatest[desktop]"`） |
 | `--no-browser` | 不自动开浏览器（服务器/远程场景） |
 | `--project DIR` | 启动后直接打开该目录 |
 | `--precheck background\|blocking\|off` | 启动自检模式（默认 background） |
@@ -44,7 +52,7 @@ metatest ui --precheck blocking
 MetaTest.exe --precheck blocking
 ```
 
-`blocking` 模式下自检先跑完，控制台横幅与浏览器窗口才出现（默认 `background`
+`blocking` 模式下自检先跑完，控制台窗口才出现（默认 `background`
 会先打印横幅、自检在后台并行），所以终端上先看到 `[precheck] ...` 再看到
 `MetaTest 控制台已启动` 是正常的。
 
@@ -69,6 +77,7 @@ metatest ui --precheck-groups functional,api   # 约 1 分钟
 |------|------|
 | **概览** | 变异得分环、KPI（变异体 / killed / survived / 门禁）、状态分布条、文件得分表、引擎可信度；一键跳转报告（HTML / JSON / JUnit） |
 | **变异评估** | 运行选项（并行度、超时、增量、测试关联筛选、flaky、算子白名单、缓存）+ 实时日志与进度 + 本次结果与变异体明细（按状态筛选、按文件/算子搜索） |
+| **黑盒/白盒验证** | `metatest verify` 的界面入口：模式（黑盒 / 白盒 / 两者）、重复轮数、用例来源、测试对象、覆盖率高/分支门限、跳过变异；结果含用例级通过率、覆盖率、变异得分、轮次与用例明细，并可下载 HTML/JSON 报告 |
 | **质量分析** | flaky 测试、弱断言、重复测试、高覆盖率低得分、三轴评分（充分性 / 冗余 / 可维护性）、可操作建议 |
 | **元测试自检** | 17 个已知答案基准项目的逐项结论（期望 vs 实际）、通过率、日志；自检失败会明确提示「平台自身不可信」 |
 | **项目设置** | 项目信息、命令信任登记/撤销、`metatest.yaml` 在线查看与编辑、历史报告入口、最近项目 |
@@ -120,15 +129,17 @@ metatest python --clear               # 恢复自动探测
 ## 打包为可执行程序
 
 ```bash
-python -m pip install pyinstaller
-python scripts/build_exe.py          # 产物：dist/MetaTest.exe（单文件，约 25 MB）
+python -m pip install pyinstaller pywebview
+python scripts/build_exe.py          # 产物：dist/MetaTest.exe（单文件，约 28 MB）
 ```
 
 打包内容：`metatest` 全部子模块、前端静态资源 `metatest/web/static`、元测试基准项目库
-`metatest/metatests`、插件模板；已安装的可选依赖（tree-sitter / coverage 等）会自动打入。
+`metatest/metatests`、插件模板、pywebview 窗口组件；已安装的可选依赖
+（tree-sitter / coverage 等）会自动打入。
 
-运行：双击 `MetaTest.exe`（控制台窗口会打印访问地址），或
-`MetaTest.exe --port 8777 --no-browser`。
+运行：双击 `MetaTest.exe` 直接弹出桌面窗口（无控制台黑框），或
+`MetaTest.exe --port 8777 --project D:\work\myapp`。窗口关闭即退出；
+运行日志写入 `~/.metatest/ui.log`。
 
 **打包版的解释器约束**：exe 内部没有独立的 `python.exe`，被测项目的测试命令仍需真实
 解释器。MetaTest 会依次探测 `sys` 候选（PATH 上的 `python`、`python3`、`py`），
@@ -142,7 +153,8 @@ python scripts/build_exe.py          # 产物：dist/MetaTest.exe（单文件，
 |------|------|
 | 基线测试 0 个用例 / 直接中止 | 见上：解释器或依赖问题。日志会打印 `[baseline] 命令未收集到任何测试用例` 与末行输出 |
 | 端口被占用 | 默认自动挑空闲端口；也可 `--port` 指定 |
-| 页面打不开 | 确认控制台窗口仍在运行；或 `--no-browser` 后手动访问窗口里打印的地址 |
+| 页面打不开 | 确认 MetaTest 窗口/进程仍在运行；`--no-browser` 时手动访问日志里的地址 |
+| 窗口没弹出 | 查看 `~/.metatest/ui.log`；WebView2 运行时缺失时应用会自动退回浏览器模式 |
 | 想用团队共享 | 不要把 `--host` 改成 `0.0.0.0`：该服务没有鉴权，只面向本机单用户（PRD 明确 MVP 不做 SaaS） |
 
 ## 与 CLI 的一致性

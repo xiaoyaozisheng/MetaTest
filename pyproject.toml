@@ -29,12 +29,14 @@ dependencies = [
 [project.optional-dependencies]
 # C 变异引擎：tree-sitter 方案（PRD FR-04：Clang AST / tree-sitter 二选一）
 c = ["tree-sitter>=0.22", "tree-sitter-c>=0.21"]
+desktop = ["pywebview>=5.0"]
 dev = ["pytest>=8.0"]
-full = ["tree-sitter>=0.22", "tree-sitter-c>=0.21", "pytest>=8.0"]
+full = ["tree-sitter>=0.22", "tree-sitter-c>=0.21", "pywebview>=5.0", "pytest>=8.0"]
 
 [project.scripts]
 metatest = "metatest.cli.main:main"
 metatest-ui = "metatest.web.launcher:main"
+metatest-desktop = "metatest.web.desktop:main"
 
 [project.entry-points."metatest.plugins"]
 # 第三方插件可通过 entry point 注册（见 docs/adapters.md）

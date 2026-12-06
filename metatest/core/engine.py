@@ -30,7 +30,7 @@ from metatest.models import (
 from metatest.mutators.base import MutantSpec, apply_spec, read_source
 
 #: 每 N 个变异体判定完成就落盘一次缓存——长跑评估被杀（进程/断电/会话中断）
-#: 时最多丢最近 N 个判定，而不是全部重来（2026-12 XaioyaoZisheng 287 体评估
+#: 时最多丢最近 N 个判定，而不是全部重来（2026-12 某 Java+Vue 全栈项目 287 体评估
 #: 在 233/287 处被杀，因缓存只在 run 末尾保存而全部作废，实测教训）
 CACHE_SAVE_EVERY = 10
 
@@ -167,6 +167,7 @@ class MutationEngine:
                 "total": total,
                 "judged": judged,
                 "status_counts": tally,
+                "eta_sec": eta_sec,
                 "updated_at": datetime.now().isoformat(timespec="seconds"),
             }
             try:
@@ -213,6 +214,9 @@ class MutationEngine:
         total = len(pending)
         done = 0
         since_save = 0  # 增量落盘计数：长跑被杀时最多丢最近 CACHE_SAVE_EVERY 个判定
+        eta_sec = None  # 完成间隔滑动平均估算剩余时间（写入进度行与 progress.json）
+        recent_intervals: list = []  # 最近几次"完成事件"之间的墙钟间隔（并行下即吞吐）
+        last_done_at = None
         parallelism = max(1, self.config.parallelism)
         if total:
             self.progress(
@@ -237,6 +241,17 @@ class MutationEngine:
                             mutant.failed_tests = list(run.failing_tests)
                         cache.put(key, mutant)
                         done += 1
+                        # ETA：按最近完成间隔估算（并行下间隔即吞吐），前 2 个不估避免噪声
+                        now = time.monotonic()
+                        if last_done_at is not None:
+                            recent_intervals.append(now - last_done_at)
+                            if len(recent_intervals) > 5:
+                                recent_intervals.pop(0)
+                        last_done_at = now
+                        if done >= 2 and done < total and recent_intervals:
+                            interval = sum(recent_intervals) / len(recent_intervals)
+                            eta_sec = max(1, round(interval * (total - done)))
+                        eta_note = f" · ETA ~{_fmt_eta(eta_sec)}" if eta_sec else ""
                         since_save += 1
                         if since_save >= CACHE_SAVE_EVERY:
                             cache.save()
@@ -244,7 +259,7 @@ class MutationEngine:
                             since_save = 0
                         self.progress(
                             f"[{done}/{total}] {status.value:9s} {mutant.location} "
-                            f"{mutant.operator} ({mutant.duration_sec:.1f}s)"
+                            f"{mutant.operator} ({mutant.duration_sec:.1f}s){eta_note}"
                         )
                 except KeyboardInterrupt:
                     pool.shutdown(wait=True, cancel_futures=True)
@@ -403,6 +418,16 @@ def map_run_to_status(run: TestRunResult):
 
 def timeout_fmt(seconds: float) -> str:
     return f"{seconds:.1f}"
+
+
+def _fmt_eta(seconds) -> str:
+    """ETA 秒数 → 人读格式：~45s / ~3m40s / ~1h05m。"""
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m{s % 60:02d}s"
+    return f"{s // 3600}h{(s % 3600) // 60:02d}m"
 
 
 def match_equivalent(mutant: Mutant, entries: list) -> bool:

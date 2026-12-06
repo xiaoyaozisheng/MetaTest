@@ -75,6 +75,10 @@ killed/survived/timeout/equivalent/error 计数、每文件得分条、**漏测�
 `metatest plugins template` 导出可运行的算子插件模板（`zero_constant`），
 `--plugin-dir` 加载后新算子参与变异（平台测试套件 `TestPlugins` 端到端验证，
 包括插件算子生成、注册与清理）。适配器注册 API（`ctx.register_adapter`）同契约可用。
+扩展点现为四类：变异算子 / 语言适配器 / 变异策略（`ctx.register_mutation_strategy`，
+如 IR 级引擎进策略链首）/ 报告格式（`ctx.register_report_format`，配置 `report.formats` 引用）。
+插件可声明 `MIN_METATEST_VERSION` 做版本兼容（FR-10）；任何单个插件导入失败、
+register 异常或版本不满足均只告警不中断（测试锁定：tests/test_plugin_hardening.py）。
 
 ## 7. 文档包含配置说明、CLI 说明、CI 示例和限制说明 ✅
 

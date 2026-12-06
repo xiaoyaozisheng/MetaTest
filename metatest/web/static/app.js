@@ -6,8 +6,8 @@
 const I18N = {
   zh: {
     'brand.sub': '测试有效性评估',
-    'nav.overview': '概览', 'nav.run': '变异评估', 'nav.quality': '质量分析',
-    'nav.selftest': '元测试自检', 'nav.project': '项目设置',
+    'nav.overview': '概览', 'nav.run': '变异评估', 'nav.verify': '黑盒/白盒验证',
+    'nav.quality': '质量分析', 'nav.selftest': '元测试自检', 'nav.project': '项目设置',
     'action.openProject': '打开项目', 'action.run': '运行评估', 'action.refresh': '刷新',
     'action.start': '开始', 'action.cancel': '关闭', 'action.back': '返回',
     'crumbs.none': '未打开项目',
@@ -52,6 +52,29 @@ const I18N = {
     'run.blocked': '已有任务在运行，请等待完成。',
     'run.progress': '执行进度', 'run.queued': '排队中…',
     'run.result': '本次结果',
+
+    'verify.title': '黑盒 / 白盒验证', 'verify.sub': '黑盒看外部行为（用例级 pass/fail），白盒在其上附加覆盖率与变异校验',
+    'verify.options': '验证选项', 'verify.mode': '模式', 'verify.mode.black': '黑盒',
+    'verify.mode.white': '白盒', 'verify.mode.both': '黑盒 + 白盒',
+    'verify.runs': '重复轮数', 'verify.cases': '用例来源',
+    'verify.cases.help': '留空使用配置（默认全量套件）；目录→dir，.yaml/.json→dataset，其他文件→用例 ID 清单',
+    'verify.target': '测试对象', 'verify.target.help': '源码 glob，逗号分隔；同时限定覆盖率与变异范围',
+    'verify.noMutation': '跳过变异校验', 'verify.noMutation.desc': '白盒只采集覆盖率',
+    'verify.minLine': '行覆盖率门限（%）', 'verify.minBranch': '分支覆盖率门限（%）',
+    'verify.requireCoverage': '覆盖率 N/A 判失败', 'verify.requireCoverage.desc': '默认跳过覆盖率门禁并告警',
+    'verify.reuseSandbox': 'N 轮复用沙箱', 'verify.reuseSandbox.desc': '减少拷贝开销',
+    'verify.start': '开始验证', 'verify.trustDesc': '验证会执行配置中的测试命令，需先信任该配置。',
+    'verify.result': '验证结果', 'verify.empty': '还没有验证结果',
+    'verify.emptyDesc': '运行一次黑盒/白盒验证，查看用例级通过率、覆盖率与变异得分。',
+    'verify.casesTotal': '用例', 'verify.passed': '通过', 'verify.failed': '失败',
+    'verify.passRate': '通过率', 'verify.gate': '门禁', 'verify.gatePassed': '通过',
+    'verify.gateFailed': '未通过', 'verify.coverage': '覆盖率（白盒）',
+    'verify.mutation': '变异校验（白盒，1 轮）', 'verify.rounds': '轮次明细',
+    'verify.casesDetail': '用例明细', 'verify.report': '验证报告', 'verify.openHtml': '打开 HTML 报告',
+    'verify.case': '用例', 'verify.roundsCol': '轮数', 'verify.reason': '原因',
+    'verify.outcome': '结果', 'verify.round': '轮', 'verify.logs': '日志目录',
+    'verify.extraExec': '额外执行一次', 'verify.noExtraExec': '无额外执行',
+    'verify.source': '来源', 'verify.runsLabel': 'runs',
 
     'console.title': '实时日志', 'console.empty': '等待任务开始…', 'console.autoScroll': '自动滚动',
 
@@ -103,7 +126,8 @@ const I18N = {
 
     'toast.projectOpened': '已打开项目', 'toast.runDone': '评估完成', 'toast.runFailed': '评估中止',
     'toast.saved': '已保存', 'toast.trusted': '已登记信任', 'toast.revoked': '已撤销信任',
-    'toast.selftestDone': '自检完成', 'toast.qualityDone': '质量分析完成', 'toast.error': '操作失败',
+    'toast.selftestDone': '自检完成', 'toast.qualityDone': '质量分析完成',
+    'toast.verifyDone': '验证完成', 'toast.error': '操作失败',
     'toast.noProject': '请先打开项目',
 
     'axis.adequacy': '充分性 adequacy', 'axis.redundancy': '冗余 redundancy',
@@ -114,8 +138,8 @@ const I18N = {
   },
   en: {
     'brand.sub': 'Test effectiveness',
-    'nav.overview': 'Overview', 'nav.run': 'Mutation run', 'nav.quality': 'Quality',
-    'nav.selftest': 'Self-test', 'nav.project': 'Project',
+    'nav.overview': 'Overview', 'nav.run': 'Mutation run', 'nav.verify': 'Black/white box',
+    'nav.quality': 'Quality', 'nav.selftest': 'Self-test', 'nav.project': 'Project',
     'action.openProject': 'Open project', 'action.run': 'Run', 'action.refresh': 'Refresh',
     'action.start': 'Start', 'action.cancel': 'Close', 'action.back': 'Back',
     'crumbs.none': 'No project opened',
@@ -160,6 +184,29 @@ const I18N = {
     'run.blocked': 'A job is already running, please wait.',
     'run.progress': 'Progress', 'run.queued': 'Queued…',
     'run.result': 'This run',
+
+    'verify.title': 'Black-box / white-box verification', 'verify.sub': 'Black box checks external behavior (per-case pass/fail); white box adds coverage and mutation checks',
+    'verify.options': 'Options', 'verify.mode': 'Mode', 'verify.mode.black': 'Black box',
+    'verify.mode.white': 'White box', 'verify.mode.both': 'Black + white',
+    'verify.runs': 'Rounds', 'verify.cases': 'Case source',
+    'verify.cases.help': 'Leave empty to use config (full suite by default); dir → dir, .yaml/.json → dataset, other file → case ID list',
+    'verify.target': 'Target', 'verify.target.help': 'Source globs, comma separated; limits coverage and mutation scope',
+    'verify.noMutation': 'Skip mutation', 'verify.noMutation.desc': 'White box collects coverage only',
+    'verify.minLine': 'Min line coverage (%)', 'verify.minBranch': 'Min branch coverage (%)',
+    'verify.requireCoverage': 'Fail when coverage N/A', 'verify.requireCoverage.desc': 'Default skips the coverage gate with a warning',
+    'verify.reuseSandbox': 'Reuse sandbox across rounds', 'verify.reuseSandbox.desc': 'Less copying overhead',
+    'verify.start': 'Start verification', 'verify.trustDesc': 'Verification runs the configured test command; trust this config first.',
+    'verify.result': 'Result', 'verify.empty': 'No verification yet',
+    'verify.emptyDesc': 'Run a black/white-box verification to see per-case pass rate, coverage and mutation score.',
+    'verify.casesTotal': 'Cases', 'verify.passed': 'Passed', 'verify.failed': 'Failed',
+    'verify.passRate': 'Pass rate', 'verify.gate': 'Gate', 'verify.gatePassed': 'Passed',
+    'verify.gateFailed': 'Failed', 'verify.coverage': 'Coverage (white box)',
+    'verify.mutation': 'Mutation (white box, 1 round)', 'verify.rounds': 'Rounds',
+    'verify.casesDetail': 'Cases', 'verify.report': 'Verification report', 'verify.openHtml': 'Open HTML report',
+    'verify.case': 'Case', 'verify.roundsCol': 'Rounds', 'verify.reason': 'Reason',
+    'verify.outcome': 'Outcome', 'verify.round': 'Round', 'verify.logs': 'Logs',
+    'verify.extraExec': 'extra execution', 'verify.noExtraExec': 'no extra execution',
+    'verify.source': 'source', 'verify.runsLabel': 'runs',
 
     'console.title': 'Live log', 'console.empty': 'Waiting for the job…', 'console.autoScroll': 'Auto-scroll',
 
@@ -211,7 +258,8 @@ const I18N = {
 
     'toast.projectOpened': 'Project opened', 'toast.runDone': 'Run finished', 'toast.runFailed': 'Run aborted',
     'toast.saved': 'Saved', 'toast.trusted': 'Trust registered', 'toast.revoked': 'Trust revoked',
-    'toast.selftestDone': 'Self-test finished', 'toast.qualityDone': 'Quality analysis finished', 'toast.error': 'Failed',
+    'toast.selftestDone': 'Self-test finished', 'toast.qualityDone': 'Quality analysis finished',
+    'toast.verifyDone': 'Verification finished', 'toast.error': 'Failed',
     'toast.noProject': 'Open a project first',
 
     'axis.adequacy': 'Adequacy', 'axis.redundancy': 'Redundancy',
@@ -240,6 +288,8 @@ const state = {
   project: null,
   results: null,
   quality: null,
+  verify: null,
+  verifyOptions: null,
   selftest: null,
   selftestCases: [],
   precheck: null,
@@ -542,7 +592,7 @@ function render() {
   renderSideProject();
   const view = $('#view');
   const renderers = {
-    overview: viewOverview, run: viewRun, quality: viewQuality,
+    overview: viewOverview, run: viewRun, verify: viewVerify, quality: viewQuality,
     selftest: viewSelftest, project: viewProject,
   };
   view.innerHTML = (renderers[state.view] || viewOverview)();
@@ -981,6 +1031,225 @@ function mutantTable(r, mutants, initialFilter = 'all') {
     </div>`;
 }
 
+/* ------------------------------------------------------------------ 黑盒/白盒验证页 */
+
+function viewVerify() {
+  if (!state.project) return emptyState();
+  const p = state.project;
+  const cfg = p.config;
+  const vcfg = p.verification || {};
+  const opts = state.verifyOptions || {};
+  const v = state.verify || null;
+  const busy = state.runnerBusy;
+  const needsTrust = p.has_config && !p.trusted;
+  const mode = opts.mode || vcfg.mode || 'black';
+
+  return `
+    <div class="stack">
+      <div>
+        <div class="section-title">${esc(t('verify.title'))}</div>
+        <div class="section-desc">${esc(t('verify.sub'))}</div>
+      </div>
+      ${configIssueBanner()}
+      ${needsTrust ? `
+        <div class="banner warn">${svgIcon('alert')}
+          <div style="flex:1">
+            <b>${esc(t('run.trustTitle'))}</b><br>${esc(t('verify.trustDesc'))}
+            <div class="mono small" style="margin-top:6px">test: ${esc(cfg ? cfg.test_cmd : '—')}</div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn small" data-act="trust-only">${esc(t('project.trustAction'))}</button>
+            </div>
+          </div>
+        </div>` : ''}
+
+      <div class="grid cols-2">
+        <div class="card">
+          <div class="card-head"><div class="card-title">${esc(t('verify.options'))}</div></div>
+          <div class="card-body">
+            <div class="form">
+              <div class="grid cols-2">
+                <div class="field">
+                  <label>${esc(t('verify.mode'))}</label>
+                  <select class="input" id="optVerifyMode">
+                    <option value="black" ${mode === 'black' ? 'selected' : ''}>${esc(t('verify.mode.black'))}</option>
+                    <option value="white" ${mode === 'white' ? 'selected' : ''}>${esc(t('verify.mode.white'))}</option>
+                    <option value="both" ${mode === 'both' ? 'selected' : ''}>${esc(t('verify.mode.both'))}</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>${esc(t('verify.runs'))}</label>
+                  <input class="input" type="number" min="1" max="50" id="optVerifyRuns"
+                    value="${esc(opts.runs ?? vcfg.runs ?? 1)}">
+                </div>
+              </div>
+              <div class="field">
+                <label>${esc(t('verify.cases'))}</label>
+                <input class="input mono" id="optVerifyCases" placeholder="${esc(vcfg.cases_source || 'suite')}"
+                  value="${esc(opts.cases || '')}">
+                <div class="help">${esc(t('verify.cases.help'))}</div>
+              </div>
+              <div class="field">
+                <label>${esc(t('verify.target'))}</label>
+                <input class="input mono" id="optVerifyTarget"
+                  placeholder="${esc((vcfg.target_code || []).join(',') || 'src/**')}"
+                  value="${esc(opts.target || '')}">
+                <div class="help">${esc(t('verify.target.help'))}</div>
+              </div>
+              <div class="grid cols-2">
+                <div class="field">
+                  <label>${esc(t('verify.minLine'))}</label>
+                  <input class="input" type="number" min="0" max="100" id="optVerifyMinLine"
+                    value="${esc(opts.minLine ?? '')}">
+                </div>
+                <div class="field">
+                  <label>${esc(t('verify.minBranch'))}</label>
+                  <input class="input" type="number" min="0" max="100" id="optVerifyMinBranch"
+                    value="${esc(opts.minBranch ?? '')}">
+                </div>
+              </div>
+              <label class="check"><input type="checkbox" id="optVerifyNoMutation" ${opts.noMutation ? 'checked' : ''}>
+                <span>${esc(t('verify.noMutation'))}<span class="desc"> · ${esc(t('verify.noMutation.desc'))}</span></span></label>
+              <label class="check"><input type="checkbox" id="optVerifyRequireCoverage" ${opts.requireCoverage ? 'checked' : ''}>
+                <span>${esc(t('verify.requireCoverage'))}<span class="desc"> · ${esc(t('verify.requireCoverage.desc'))}</span></span></label>
+              <label class="check"><input type="checkbox" id="optVerifyReuseSandbox" ${opts.reuseSandbox ? 'checked' : ''}>
+                <span>${esc(t('verify.reuseSandbox'))}<span class="desc"> · ${esc(t('verify.reuseSandbox.desc'))}</span></span></label>
+              <div class="row-gap">
+                <button class="btn primary" data-act="start-verify"
+                  ${busy || !p.has_config || needsTrust ? 'disabled' : ''}>
+                  ${svgIcon('play')}${esc(busy ? t('run.queued') : t('verify.start'))}</button>
+                ${busy ? `<span class="small muted">${esc(t('run.blocked'))}</span>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div class="card-title">${esc(t('console.title'))}</div>${jobChip()}</div>
+          <div class="card-body">${progressBar()}<div class="console" id="console" style="margin-top:12px"></div></div>
+        </div>
+      </div>
+
+      ${v ? verifyResultCard(v, p) : `
+        <div class="empty">${svgIcon('info')}
+          <div class="title">${esc(t('verify.empty'))}</div>
+          <div class="desc">${esc(t('verify.emptyDesc'))}</div>
+        </div>`}
+    </div>`;
+}
+
+function verifyResultCard(v, p) {
+  const s = v.summary || {};
+  const g = v.gate || {};
+  const cov = v.coverage;
+  const mut = v.mutation;
+  const cases = v.cases || [];
+  const failedCases = cases.filter(c => c.failed || c.error || c.timeout || c.platform_error);
+  const shown = (failedCases.length ? failedCases : cases).slice(0, 300);
+  const rate = s.pass_rate;
+  const pct = (x) => (x === null || x === undefined) ? '—' : fmtPct(x * 100);
+
+  return `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">${esc(t('verify.result'))}</div>
+          <div class="card-sub">${esc(v.mode)} · ${esc(t('verify.runsLabel'))} ${esc(v.runs)}
+            · ${esc(v.generated_at || '')}</div>
+        </div>
+        <div class="row-gap">
+          <a class="btn small ghost" href="/api/verify/report?path=${encodeURIComponent(p.path)}&file=verify.html"
+            target="_blank">HTML</a>
+          <a class="btn small ghost" href="/api/verify/report?path=${encodeURIComponent(p.path)}&file=verify.json"
+            target="_blank">JSON</a>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+          <div class="kpi"><div class="kpi-label">${esc(t('verify.casesTotal'))}</div>
+            <div class="kpi-value">${esc(s.cases_total ?? cases.length)}</div></div>
+          <div class="kpi"><div class="kpi-label">${esc(t('verify.passed'))}</div>
+            <div class="kpi-value" style="color:var(--ok)">${esc(s.cases_passed ?? 0)}</div></div>
+          <div class="kpi"><div class="kpi-label">${esc(t('verify.failed'))}</div>
+            <div class="kpi-value" style="color:${s.cases_failed ? 'var(--bad)' : 'var(--text)'}">${esc(s.cases_failed ?? 0)}</div></div>
+          <div class="kpi"><div class="kpi-label">${esc(t('verify.passRate'))}</div>
+            <div class="kpi-value">${rate === null || rate === undefined ? '—' : fmtPct(rate)}</div></div>
+          <div class="kpi"><div class="kpi-label">${esc(t('verify.gate'))}</div>
+            <div class="kpi-value"><span class="chip ${g.passed ? 'ok' : 'bad'}">
+              ${esc(g.passed ? t('verify.gatePassed') : t('verify.gateFailed'))}</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    ${g.failures && g.failures.length ? `
+    <div class="banner bad">${svgIcon('alert')}
+      <div><b>${esc(t('gate.failures'))}</b><br>
+        ${g.failures.map(f => `✗ [${esc(f.code)}] ${esc(f.message)}`).join('<br>')}</div>
+    </div>` : ''}
+
+    ${cov ? `
+    <div class="card">
+      <div class="card-head"><div class="card-title">${esc(t('verify.coverage'))}</div>
+        <span class="chip ${cov.available ? 'ok' : 'warn'}">${esc(cov.available ? (cov.source || '') : 'N/A')}</span></div>
+      <div class="card-body">
+        ${cov.available ? `
+          <div class="row-gap" style="gap:28px">
+            <div><div class="kpi-label">${esc(t('common.line'))}</div>
+              <div class="kpi-value" style="font-size:22px">${pct(cov.line_rate)}</div></div>
+            <div><div class="kpi-label">${esc(t('verify.minBranch'))}</div>
+              <div class="kpi-value" style="font-size:22px">${pct(cov.branch_rate)}</div></div>
+            <div class="small muted">${esc(cov.extra_execution ? t('verify.extraExec') : t('verify.noExtraExec'))}</div>
+          </div>` : `<div class="muted small">${esc(t('verify.source'))}: ${esc(cov.reason || 'N/A')}</div>`}
+      </div>
+    </div>` : ''}
+
+    ${mut ? `
+    <div class="card">
+      <div class="card-head"><div class="card-title">${esc(t('verify.mutation'))}</div>
+        <span class="chip">${esc(mut.score_percent === null || mut.score_percent === undefined ? 'N/A' : fmtPct(mut.score_percent))}</span></div>
+      <div class="card-body">
+        <div class="dist" style="margin-bottom:8px">
+          ${distBar({ killed: mut.killed, survived: mut.survived, timeout: mut.timeout, equivalent: mut.equivalent, error: mut.error })}
+        </div>
+        <div class="legend">${legend({ killed: mut.killed, survived: mut.survived, timeout: mut.timeout, equivalent: mut.equivalent, error: mut.error })}</div>
+      </div>
+    </div>` : ''}
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">${esc(t('verify.rounds'))}</div>
+        <span class="chip outline">${esc((v.rounds || []).length)}</span></div>
+      <div class="card-body tight">
+        ${simpleTable(
+          [t('verify.round'), t('verify.outcome'), 'exit', t('verify.casesTotal'), t('verify.failed'), 'error', 'skip', t('kpi.duration'), t('verify.logs')],
+          (v.rounds || []).map(r => [
+            esc(r.index), `<span class="chip ${r.outcome === 'pass' || r.outcome === 'pass_with_skips' ? 'ok' : 'warn'}">${esc(r.outcome)}</span>`,
+            esc(r.exit_code), esc(r.tests), esc(r.failures), esc(r.errors), esc(r.skipped),
+            esc(fmtDur(r.duration_sec)), `<span class="mono small">${esc(r.log_file || '—')}</span>`,
+          ]))}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">${esc(t('verify.casesDetail'))}</div>
+        <span class="chip ${failedCases.length ? 'bad' : 'ok'}">${esc(failedCases.length ? failedCases.length : cases.length)}</span></div>
+      <div class="card-body tight">
+        ${simpleTable(
+          [t('verify.case'), t('verify.roundsCol'), t('verify.passed'), `${t('verify.failed')} / error`, 'skip', t('verify.reason')],
+          shown.map(c => {
+            const bad = c.failed + c.error + c.timeout + c.platform_error;
+            const reason = (c.reasons && c.reasons[0]) || null;
+            return [
+              `<span class="mono">${esc(c.case_id)}</span>`, esc(c.runs), esc(c.passed),
+              `<span style="color:${bad ? 'var(--bad)' : 'inherit'}">${bad}</span>`, esc(c.skipped),
+              reason ? `<span class="chip bad">${esc(reason.code)}</span> <span class="trunc small muted" title="${esc(reason.message || '')}">${esc((reason.message || '').slice(0, 120))}</span>` : '—',
+            ];
+          }))}
+      </div>
+    </div>
+
+    ${v.logs_dir ? `<div class="small muted">${esc(t('verify.logs'))}: <span class="mono">${esc(v.logs_dir)}/</span></div>` : ''}
+  `;
+}
+
 /* ------------------------------------------------------------------ 质量页 */
 
 function viewQuality() {
@@ -1417,6 +1686,36 @@ async function startSelftest() {
   }
 }
 
+function collectVerifyOptions() {
+  const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+  const chk = id => { const e = document.getElementById(id); return !!(e && e.checked); };
+  return {
+    mode: val('optVerifyMode') || 'black',
+    runs: val('optVerifyRuns'),
+    cases: val('optVerifyCases'),
+    target: val('optVerifyTarget'),
+    minLine: val('optVerifyMinLine'),
+    minBranch: val('optVerifyMinBranch'),
+    noMutation: chk('optVerifyNoMutation'),
+    requireCoverage: chk('optVerifyRequireCoverage'),
+    reuseSandbox: chk('optVerifyReuseSandbox'),
+  };
+}
+
+async function startVerify() {
+  if (!state.project) return toast(t('toast.noProject'), 'error');
+  if (!state.project.trusted) return toast(t('run.trustTitle'), 'error');
+  const options = { ...collectVerifyOptions(), allow_commands: true };
+  state.verifyOptions = options;
+  try {
+    const job = await api('/api/verify', { method: 'POST', body: { path: state.project.path, options } });
+    beginJob(job, 'verify');
+    toast(t('run.queued'));
+  } catch (e) {
+    toast(t('toast.error') + ': ' + e.message, 'error');
+  }
+}
+
 async function startQuality() {
   if (!state.project) return toast(t('toast.noProject'), 'error');
   if (!state.project.trusted) return toast(t('run.trustTitle'), 'error');
@@ -1434,7 +1733,8 @@ function beginJob(job, kind) {
   state.logs = [];
   state.logIndex = 0;
   state.runnerBusy = true;
-  state.view = kind === 'selftest' ? 'selftest' : (kind === 'quality' ? 'quality' : 'run');
+  state.view = kind === 'selftest' ? 'selftest'
+    : (kind === 'quality' ? 'quality' : (kind === 'verify' ? 'verify' : 'run'));
   render();
   watchJob(job.id, kind);
 }
@@ -1522,6 +1822,12 @@ async function finishJob(snap, kind) {
     state.quality = snap.result || null;
     toast(t('toast.qualityDone'), 'ok');
     render();
+    return;
+  }
+  if (kind === 'verify') {
+    state.verify = snap.result || null;
+    toast(t('toast.verifyDone') + (rc === 0 ? '' : ` · exit ${rc}`), rc === 0 ? 'ok' : 'error');
+    render();
   }
 }
 
@@ -1560,6 +1866,16 @@ async function loadProjectInfo(path, setView = true) {
     }
   } catch {
     state.results = null;
+  }
+  try {
+    if (info.has_config) {
+      const doc = await api(`/api/verify?path=${encodeURIComponent(info.path)}`);
+      state.verify = doc && doc.result ? doc.result : null;
+    } else {
+      state.verify = null;
+    }
+  } catch {
+    state.verify = null;
   }
   render();
   return info;
@@ -1666,6 +1982,7 @@ function bindView() {
       }
       if (act === 'start-selftest') return startSelftest();
       if (act === 'start-quality') return startQuality();
+      if (act === 'start-verify') return startVerify();
       if (act === 'refresh') {
         if (state.project) { await loadProjectInfo(state.project.path, false); toast(t('action.refresh')); }
         return;
@@ -1722,6 +2039,16 @@ function bindView() {
     for (const [id, key] of Object.entries(map)) {
       const e = document.getElementById(id);
       if (e && state.runOptions[key] != null && state.runOptions[key] !== '') e.value = state.runOptions[key];
+    }
+  }
+  if (state.verifyOptions) {
+    const map = {
+      optVerifyRuns: 'runs', optVerifyCases: 'cases', optVerifyTarget: 'target',
+      optVerifyMinLine: 'minLine', optVerifyMinBranch: 'minBranch',
+    };
+    for (const [id, key] of Object.entries(map)) {
+      const e = document.getElementById(id);
+      if (e && state.verifyOptions[key] != null && state.verifyOptions[key] !== '') e.value = state.verifyOptions[key];
     }
   }
 }
@@ -1802,7 +2129,7 @@ async function boot() {
     try { await loadProjectInfo(wanted); }
     catch { render(); }
   }
-  if (wantedView && ['overview', 'run', 'quality', 'selftest', 'project'].includes(wantedView)) {
+  if (wantedView && ['overview', 'run', 'verify', 'quality', 'selftest', 'project'].includes(wantedView)) {
     state.view = wantedView;
     render();
   } else if (!wanted) {

@@ -189,7 +189,7 @@ project:
 
 ## 插件机制（PRD FR-10）
 
-三类扩展点：变异算子、语言适配器。加载方式：
+四类扩展点：变异算子、语言适配器、变异策略、报告格式。加载方式：
 
 1. **entry points**（包分发）：`[project.entry-points."metatest.plugins"]`
 2. **本地目录**：`metatest run --plugin-dir my_plugins` 或配置
@@ -206,6 +206,8 @@ project:
 import ast
 from metatest.mutators.base import Mutation
 
+MIN_METATEST_VERSION = "0.1"     # 可选：版本兼容声明（FR-10），不满足时告警并跳过
+
 OPERATOR_NAME = "zero_constant"
 
 def gen_zero_constant(node, ctx):
@@ -219,9 +221,46 @@ def gen_zero_constant(node, ctx):
 
 def register(ctx):
     ctx.register_python_operator(OPERATOR_NAME, gen_zero_constant)
-    # ctx.register_c_operator(name, fn)        # C 算子（tree-sitter 节点）
-    # ctx.register_adapter(name, cls)         # 语言适配器（BaseAdapter 子类）
+    # ctx.register_c_operator(name, fn)             # C 算子（tree-sitter 节点）
+    # ctx.register_adapter(name, cls)              # 语言适配器（BaseAdapter 子类）
+    # ctx.register_mutation_strategy(lang, name, factory)   # 外部变异策略（如 IR 级引擎）
+    # ctx.register_report_format(name, writer)     # 自定义报告格式
 ```
+
+注册 API 一览：
+
+| API | 用途 | 生效位置 |
+|-----|------|---------|
+| `ctx.register_python_operator(name, fn)` | Python 变异算子 | `--operators` 白名单、报告 |
+| `ctx.register_c_operator(name, fn)` | C 变异算子 | tree-sitter 后端 |
+| `ctx.register_adapter(name, cls)` | 语言适配器 | 适配器注册表、`metatest init` 探测 |
+| `ctx.register_mutation_strategy(lang, name, factory)` | 外部变异策略 | 策略链（如 `c/llvm_ir` 进链首） |
+| `ctx.register_report_format(name, writer)` | 自定义报告格式 | 配置 `report.formats: [name]`；writer 接受 `(analysis, out_path, config=, quality=, gate=)` |
+
+报告格式插件示例：
+
+```python
+def register(ctx):
+    def md_writer(analysis, out_path, config=None, quality=None, gate=None):
+        p = Path(out_path).with_suffix(".md")
+        p.write_text(f"# 变异得分 {analysis.score_percent()}%\n", encoding="utf-8")
+        return str(p)
+    ctx.register_report_format("markdown", md_writer)
+```
+
+```yaml
+report:
+  formats: ["html", "markdown"]
+```
+
+健壮性保证：
+
+* 任何单个插件导入失败 / register 异常 / 版本不兼容，都**只告警不中断**（日志可见，
+  `metatest plugins list` 会显示成功加载的插件与全部已注册扩展）；
+* 自定义报告格式输出失败同样只告警，不影响内置格式的生成。
+
+`metatest plugins list` 展示：内置适配器与算子、插件算子（Python/C）、插件变异策略、
+插件报告格式、已加载插件清单。
 
 使用：`metatest run --operators zero_constant --plugin-dir my_plugins`。
 

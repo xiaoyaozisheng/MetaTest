@@ -352,3 +352,27 @@ class TestRunJob:
     def test_run_without_config_returns_409(self, base_url, tmp_path):
         status, payload = post_json(base_url, "/api/run", {"path": str(tmp_path), "options": {}})
         assert status == 409 and payload["code"] == "no_config"
+
+    def test_verify_black_mode_and_reports(self, base_url, mini):
+        status, job = post_json(base_url, "/api/verify", {
+            "path": str(mini),
+            "options": {"mode": "black", "runs": 1, "allow_commands": True},
+        })
+        assert status == 202, job
+        snap = wait_job(base_url, job["id"], timeout=120)
+        assert snap["status"] == "done", snap["logs"][-5:]
+        result = snap["result"]
+        assert result and result["schema"] == "metatest/verify@1"
+        assert result["mode"] == "black"
+        assert result["summary"]["cases_total"] >= 1
+        assert (mini / ".metatest" / "verify" / "verify.json").exists()
+
+        quoted = urllib.parse.quote(str(mini))
+        doc = get_json(base_url, f"/api/verify?path={quoted}")
+        assert doc["result"] and doc["result"]["schema"] == "metatest/verify@1"
+        status, raw = _request(base_url, f"/api/verify/report?path={quoted}&file=verify.html")
+        assert status == 200 and b"MetaTest" in raw
+
+    def test_verify_without_config_returns_409(self, base_url, tmp_path):
+        status, payload = post_json(base_url, "/api/verify", {"path": str(tmp_path), "options": {}})
+        assert status == 409 and payload["code"] == "no_config"

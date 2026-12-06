@@ -12,6 +12,12 @@
     ctx.register_python_operator(name, fn)   注册 Python 变异算子
     ctx.register_c_operator(name, fn)        注册 C 变异算子（tree-sitter 后端）
     ctx.register_adapter(name, cls)          注册语言适配器
+    ctx.register_mutation_strategy(lang, name, factory)
+                                             注册外部变异策略（如 IR 级引擎，进入策略链）
+    ctx.register_report_format(name, writer) 注册自定义报告格式（report.formats 可引用）
+
+版本兼容（FR-10）：模块可声明 MIN_METATEST_VERSION = "0.1"，
+    平台版本低于该值时告警并跳过本插件，不会崩溃。
 
 算子函数签名：fn(node, ctx) -> list[Mutation]
     node : ast.AST（Python）或 tree-sitter 节点（C）
@@ -24,6 +30,9 @@
 import ast
 
 from metatest.mutators.base import Mutation
+
+# 可选：插件所需的最低平台版本（FR-10 版本兼容声明）
+MIN_METATEST_VERSION = "0.1.0"
 
 OPERATOR_NAME = "zero_constant"
 

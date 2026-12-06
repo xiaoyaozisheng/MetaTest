@@ -174,6 +174,22 @@ class Handler(BaseHTTPRequestHandler):
                 or "application/octet-stream"
             self._send(200, target.read_bytes(), ctype)
             return
+        if path == "/api/verify":
+            root = query.get("path")
+            if not root:
+                raise ApiError("缺少 path 参数")
+            self._json({"result": api.verify_doc(root)})
+            return
+        if path == "/api/verify/report":
+            root = query.get("path")
+            name = query.get("file", "verify.html")
+            if not root:
+                raise ApiError("缺少 path 参数")
+            target = api.verify_report_file(Path(root), name)
+            ctype = STATIC_TYPES.get(target.suffix.lower()) or mimetypes.guess_type(str(target))[0] \
+                or "application/octet-stream"
+            self._send(200, target.read_bytes(), ctype)
+            return
         if path == "/api/jobs":
             self._json({"jobs": self.jobs.list()})
             return
@@ -247,6 +263,22 @@ class Handler(BaseHTTPRequestHandler):
                 project=str(root),
                 meta={"report_dir": report_dir, "options": opts},
                 collector=api.run_collector(report_dir),
+            )
+            self._json(job.summary(), 202)
+            return
+        if path == "/api/verify":
+            root = Path(body.get("path") or "").expanduser().resolve()
+            if not (root / "metatest.yaml").exists():
+                raise ApiError("该项目尚无 metatest.yaml，请先在「项目」页初始化", 409, "no_config")
+            opts = body.get("options") or {}
+            argv, verify_dir = api.build_verify_argv(root, opts)
+            job = self.jobs.submit(
+                kind="verify",
+                argv=argv,
+                title=f"黑盒/白盒验证 · {root.name}",
+                project=str(root),
+                meta={"verify_dir": verify_dir, "options": opts},
+                collector=api.verify_collector(Path(verify_dir) / "verify.json"),
             )
             self._json(job.summary(), 202)
             return
