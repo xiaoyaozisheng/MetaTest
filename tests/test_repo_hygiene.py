@@ -106,6 +106,15 @@ class TestFileLevelRules:
             found = scanner.scan_path(p, tmp_path)
             assert any(f["rule"] == "tracked-junk" and f["level"] == "FAIL" for f in found), rel
 
+    def test_package_fixture_dotdir_is_not_junk(self):
+        """包内 `.metatest/` 夹具是发布物，不是本地产物——否则一入库就被门禁拦。"""
+        rel = "metatest/metatests/py_equivalent_manual/.metatest/equivalents.yaml"
+        found = scanner.scan_blob(rel, b"equivalents:\n  - 'src/norm.py:3:statement_deletion'\n")
+        assert not [f for f in found if f["rule"] == "tracked-junk"]
+        # 运行目录本身仍按产物处理
+        assert [f for f in scanner.scan_blob(".metatest/equivalents.yaml", b"equivalents: []\n")
+                if f["rule"] == "tracked-junk"]
+
     def test_big_file_is_warning_only(self, tmp_path):
         p = tmp_path / "big.bin"
         p.write_bytes(b"0" * (scanner.BIG_FILE_BYTES + 1024))
@@ -132,7 +141,12 @@ class TestFileLevelRules:
 
 
 class TestPackagedFixtureData:
-    """安装冒烟测出的真实发布缺陷：点目录夹具没进 wheel，pip 用户的 selftest 会挂。"""
+    """安装冒烟测出的真实发布缺陷：点目录夹具没进 wheel，pip 用户的 selftest 会挂。
+
+    另一条更隐蔽的同类缺陷（2026-12-06 CI 六个测试作业集体失败）：夹具在本地
+    磁盘上存在、却因 `.gitignore` 的 `.metatest/` 规则从未入库，干净克隆里没有。
+    所以断言必须是「已跟踪」，不能是「文件存在」——后者在开发机上永远为真。
+    """
 
     def test_pyproject_ships_hidden_metatest_dir(self):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -142,6 +156,24 @@ class TestPackagedFixtureData:
         fixture = (ROOT / "metatest" / "metatests" / "py_equivalent_manual"
                    / ".metatest" / "equivalents.yaml")
         assert fixture.exists(), "等价变异基准缺少 .metatest/equivalents.yaml"
+
+    def test_equivalent_fixture_is_tracked(self):
+        rel = "metatest/metatests/py_equivalent_manual/.metatest/equivalents.yaml"
+        tracked = _git(ROOT, "ls-files", "--", rel).stdout.strip()
+        assert tracked == rel, f"{rel} 未入库：干净克隆里没有它，selftest 会失败"
+        ignored = _git(ROOT, "check-ignore", "--no-index", "-v", rel, check=False)
+        assert ignored.returncode != 0, f"{rel} 被 .gitignore 挡住：{ignored.stdout.strip()}"
+
+    def test_all_package_dotdir_fixtures_are_tracked(self):
+        """包内 `*/.metatest/*.yaml` 全部必须入库——构建产物依赖它们，不能只靠本地文件。"""
+        found = sorted((ROOT / "metatest").rglob(".metatest/*.yaml"))
+        assert found, "未找到任何包内点目录夹具"
+        tracked = set(_git(ROOT, "ls-files", "metatest").stdout.splitlines())
+        missing = [
+            p.relative_to(ROOT).as_posix() for p in found
+            if p.relative_to(ROOT).as_posix() not in tracked
+        ]
+        assert not missing, f"以下夹具存在但未入库：{missing}"
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:

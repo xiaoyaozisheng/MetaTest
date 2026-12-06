@@ -1332,7 +1332,26 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ensure_utf8_stdio() -> None:
+    """把标准流切到 UTF-8。
+
+    Windows 的 cmd/管道默认是 cp1252（中文系统是 cp936），任何中文输出都会
+    直接抛 ``UnicodeEncodeError`` 把进程带走——``metatest selftest --list``、
+    ``metatest run`` 的进度行都中招。只改编码不改内容；流不可重配置
+    （pytest 捕获、StringIO）时静默跳过。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 —— 编码修不好也不该拦住命令
+            pass
+
+
 def main(argv=None, sink=None) -> int:
+    _ensure_utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
     # 无参数时默认 run（本地最常用）
     if not argv:

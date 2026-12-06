@@ -78,6 +78,11 @@ JUNK_PARTS = (
 JUNK_NAMES = (".env", ".env.local", ".env.production", "id_rsa", "id_ed25519")
 BIG_FILE_BYTES = 1024 * 1024
 
+#: 包内基准夹具的 `.metatest/` 是**发布物的一部分**，必须入库，不能按本地产物拦。
+#: 与 .gitignore 里的 `!metatest/metatests/**/.metatest/` 例外成对出现：少了它，
+#: `metatest selftest` 的 py_equivalent_manual 用例在干净克隆里必挂。
+PACKAGE_FIXTURE_RE = re.compile(r"^metatest/metatests/[^/]+/\.metatest/[^/]+$")
+
 #: 文本规则放行名单：这些文件**故意**包含假的路径/密钥样例（用来验证扫描器本身）。
 #: 只跳过文本规则，产物与超大文件检查仍然生效；名单变更需在评审中说明理由。
 TEXT_SCAN_ALLOWLIST = (
@@ -160,14 +165,26 @@ def scan_text(path: str, text: str, names: list[str] | None = None) -> list[dict
     return findings
 
 
+def _is_junk(rel: str) -> bool:
+    """路径是否属于不应入库的构建/本地产物。
+
+    包内夹具（``metatest/metatests/<case>/.metatest/*.yaml``）是例外：它们是
+    随包发布的基准数据，不是运行产物。
+    """
+    if PACKAGE_FIXTURE_RE.match(rel):
+        return False
+    return (any(part in rel for part in JUNK_PARTS)
+            or rel.endswith(JUNK_SUFFIXES)
+            or rel.rsplit("/", 1)[-1] in JUNK_NAMES)
+
+
 def scan_blob(rel: str, data: bytes, names: list[str] | None = None) -> list[dict]:
     """对一份文件内容做全部规则检查（纯函数，不依赖磁盘）。
 
     ``rel`` 用 POSIX 分隔符，路径类规则（产物、放行名单）都基于它判断。
     """
     findings = []
-    if any(part in rel for part in JUNK_PARTS) or rel.endswith(JUNK_SUFFIXES) \
-            or rel.rsplit("/", 1)[-1] in JUNK_NAMES:
+    if _is_junk(rel):
         findings.append({
             "rule": "tracked-junk", "level": "FAIL", "path": rel, "line": 0,
             "detail": "构建/本地产物不应入库（检查 .gitignore 与 git rm --cached）",
@@ -266,7 +283,20 @@ def scan_staged(root: Path) -> dict:
     }
 
 
+def _ensure_utf8_stdio() -> None:
+    """Windows/CI 管道默认 cp1252/cp936，中文报告会 UnicodeEncodeError 崩掉。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main(argv=None) -> int:
+    _ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="公开仓库敏感信息扫描")
     ap.add_argument("--root", default=".", help="仓库根（默认当前目录）")
     ap.add_argument("--all", action="store_true", help="连未跟踪文件一起扫（自查用）")

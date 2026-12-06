@@ -11,6 +11,10 @@ dist/
 
 # MetaTest 运行产物
 .metatest/
+# 例外：包内基准夹具的 .metatest/ 是构建产物的一部分，必须入库。
+# 少了它 py_equivalent_manual 自检用例会失败（CI 全绿、本地也过，因为本地
+# 目录里恰好有这份未跟踪文件——2026-12-06 CI 六个测试作业集体失败即此因）。
+!metatest/metatests/**/.metatest/
 coverage.xml
 .coverage
 .coverage.*

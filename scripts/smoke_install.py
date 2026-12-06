@@ -34,6 +34,22 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "examples" / "python_demo"
 
 
+def _ensure_utf8_stdio() -> None:
+    """Windows/CI 管道默认 cp1252，本脚本的中文输出会直接 UnicodeEncodeError。
+
+    GitHub 的 windows runner 就是这样：一旦管道编码不是 UTF-8，脚本第一行
+    ``print("[smoke] 临时目录 …")`` 就崩，作业 13 秒失败、看不出任何原因。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _venv_python(venv: Path) -> Path:
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -63,6 +79,7 @@ def _run(cmd: list[str], cwd: Path, timeout: int, label: str) -> subprocess.Comp
 
 
 def main(argv=None) -> int:
+    _ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="安装冒烟测试")
     ap.add_argument("--python", default=sys.executable, help="用于创建 venv 的解释器")
     ap.add_argument("--skip-run", action="store_true", help="跳过示例 run（省时间）")

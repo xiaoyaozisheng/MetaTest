@@ -1,0 +1,5 @@
+# 等价变异人工标记：第 3 行 `items = list(items)` 是冗余拷贝，
+# 删除后语义完全不变 —— 必须被标记为 equivalent（而非 survived 拉低得分）。
+# 标记格式见 docs/configuration.md；engine 读取 .metatest/equivalents.yaml。
+equivalents:
+  - "src/norm.py:3:statement_deletion"

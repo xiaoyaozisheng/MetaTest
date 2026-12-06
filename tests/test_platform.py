@@ -1441,3 +1441,33 @@ class TestRunPositionalDirAndLock:
         proc2 = self._run_cli(["quality", "--project-root", "proj"], tmp_path)
         assert proc2.returncode == 0, proc2.stdout[-1500:]
         assert "配置文件不存在" not in proc2.stdout
+
+
+class TestConsoleEncoding:
+    """非 UTF-8 控制台（Windows cmd / CI 管道）下，中文输出不能让进程崩。
+
+    GitHub 的 windows runner 就是这样：管道编码 cp1252，``install smoke`` 曾在
+    13 秒内失败，真实原因只是脚本第一行 print 了中文——日志里只有 traceback，
+    看不出和被测代码有什么关系。CLI 同理（``selftest --list``、``run`` 进度行）。
+    """
+
+    def _run(self, args):
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "cp1252"   # 强制非 UTF-8，模拟 cmd / 管道
+        env.pop("PYTHONUTF8", None)
+        return subprocess.run(
+            [sys.executable, *args], cwd=str(ROOT), env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+
+    def test_cli_survives_non_utf8_console(self):
+        proc = self._run(["-m", "metatest", "selftest", "--list"])
+        assert proc.returncode == 0, proc.stderr[-2000:]
+        assert "UnicodeEncodeError" not in proc.stderr
+        assert proc.stdout.strip()
+
+    def test_script_survives_non_utf8_console(self):
+        proc = self._run([str(ROOT / "scripts" / "smoke_install.py"), "--help"])
+        assert proc.returncode == 0, proc.stderr[-2000:]
+        assert "UnicodeEncodeError" not in proc.stderr
+        assert "smoke" in proc.stdout

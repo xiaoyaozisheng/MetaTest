@@ -39,7 +39,20 @@ def make_executable(path: Path) -> None:
         pass
 
 
+def _ensure_utf8_stdio() -> None:
+    """Windows 控制台默认 cp936/cp1252，中文提示会 UnicodeEncodeError 崩掉。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main(argv=None) -> int:
+    _ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="启用 MetaTest pre-commit 钩子")
     ap.add_argument("--uninstall", action="store_true", help="取消 core.hooksPath 设置")
     args = ap.parse_args(argv)
