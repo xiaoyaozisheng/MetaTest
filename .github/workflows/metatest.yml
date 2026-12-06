@@ -41,7 +41,24 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
       - name: Run test suite
-        run: python -m pytest tests -q
+        id: pytest
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests -q -rf --tb=line 2>&1 | tee pytest.log
+      - name: Annotate failures
+        if: steps.pytest.outcome == 'failure'
+        shell: bash
+        run: |
+          # 失败用例写进注解：红叉页面上直接能看到是哪个用例、什么断言，
+          # 不用登录翻原始日志。日志本身仍需登录，注解是公开可见的。
+          grep -E "^(FAILED|ERROR)" pytest.log | head -25 | while IFS= read -r line; do
+            echo "::error title=pytest::$line"
+          done
+          echo "---- 末尾输出 ----"
+          tail -n 20 pytest.log
+          exit 1
 
   coverage:
     name: coverage gate
@@ -55,7 +72,24 @@ jobs:
       - name: Line coverage (floor = 73%, baseline 75%)
         # 地板值不是目标：基线 75%，留 2 个点给跨平台差异；核心模块单独看
         # engine 89% / sandbox 85% / junit 90%，rule_mutator 68% 是已知短板。
-        run: python -m pytest tests -q --cov=metatest --cov-fail-under=73
+        id: pytest
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests -q -rf --tb=line --cov=metatest --cov-fail-under=73 2>&1 | tee pytest.log
+      - name: Annotate failures
+        if: steps.pytest.outcome == 'failure'
+        shell: bash
+        run: |
+          grep -E "^(FAILED|ERROR)" pytest.log | head -25 | while IFS= read -r line; do
+            echo "::error title=pytest::$line"
+          done
+          grep -E "^(TOTAL|Required test coverage)" pytest.log | while IFS= read -r line; do
+            echo "::error title=coverage::$line"
+          done
+          tail -n 20 pytest.log
+          exit 1
 
   install-smoke:
     name: install smoke (${{ matrix.os }})
